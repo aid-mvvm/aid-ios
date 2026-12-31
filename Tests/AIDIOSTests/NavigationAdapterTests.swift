@@ -169,6 +169,7 @@ final class MockNavigationBinding: ClientCoreBinding, @unchecked Sendable {
 }
 
 final class NavigationAdapterTests: XCTestCase {
+    @MainActor
     private func makeAdapter(
         activeStack: [NavRoute],
         modals: [NavModal] = [],
@@ -200,15 +201,15 @@ final class NavigationAdapterTests: XCTestCase {
 
     @MainActor
     func testShorterPrefixPathCountsAsSwipeBackPop() {
-        XCTAssertEqual(NavigationPathDiff.popCount(renderedPath: [.settings, .detail], updatedPath: [.settings]), 1)
-        XCTAssertEqual(NavigationPathDiff.popCount(renderedPath: [.settings, .detail], updatedPath: []), 2)
+        XCTAssertEqual(NavigationPathDiff.popCount(renderedPath: [.settings, .detail] as [NavRoute], updatedPath: [.settings] as [NavRoute]), 1)
+        XCTAssertEqual(NavigationPathDiff.popCount(renderedPath: [.settings, .detail] as [NavRoute], updatedPath: [NavRoute]()), 2)
     }
 
     @MainActor
     func testUnchangedOrLongerPathIsNotAPop() {
-        XCTAssertNil(NavigationPathDiff.popCount(renderedPath: [.settings, .detail], updatedPath: [.settings, .detail]))
-        XCTAssertNil(NavigationPathDiff.popCount(renderedPath: [.settings], updatedPath: [.settings, .detail]))
-        XCTAssertNil(NavigationPathDiff.popCount(renderedPath: [.settings, .detail], updatedPath: [.home]))
+        XCTAssertNil(NavigationPathDiff.popCount(renderedPath: [.settings, .detail] as [NavRoute], updatedPath: [.settings, .detail] as [NavRoute]))
+        XCTAssertNil(NavigationPathDiff.popCount(renderedPath: [.settings] as [NavRoute], updatedPath: [.settings, .detail] as [NavRoute]))
+        XCTAssertNil(NavigationPathDiff.popCount(renderedPath: [.settings, .detail] as [NavRoute], updatedPath: [.home] as [NavRoute]))
     }
 
     @MainActor
