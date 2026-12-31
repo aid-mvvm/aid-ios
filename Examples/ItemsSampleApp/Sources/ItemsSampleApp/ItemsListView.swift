@@ -138,7 +138,7 @@ public struct ItemsListView: View {
     }
 
     @ViewBuilder
-    private func loadedItemsContent(_ items: [ItemsAppBinding.Item]) -> some View {
+    private func loadedItemsContent(_ items: [ItemSummary]) -> some View {
         VStack(spacing: 12) {
             ForEach(items, id: \.id) { item in
                 Button {

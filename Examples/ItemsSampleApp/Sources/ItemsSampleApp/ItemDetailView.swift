@@ -58,7 +58,7 @@ public struct ItemDetailView: View {
     }
 
     @ViewBuilder
-    private func loadedDetailContent(_ item: ItemsAppBinding.Item) -> some View {
+    private func loadedDetailContent(_ item: ItemDetail) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(item.title)
                 .font(.title2.bold())
