@@ -57,11 +57,20 @@ if [ -z "$AID_MVVM_DIR" ]; then
   exit 1
 fi
 
+if [ ! -d "$AID_MVVM_DIR" ]; then
+  printf '%s\n' "error: aid-mvvm directory not found: $AID_MVVM_DIR" >&2
+  exit 1
+fi
+
+AID_MVVM_DIR="$(cd "$AID_MVVM_DIR" && pwd)"
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 if [ -z "$OUT_DIR" ]; then
   OUT_DIR="$REPO_ROOT/.generated/sample-bindings"
+elif [ "${OUT_DIR#/}" = "$OUT_DIR" ]; then
+  OUT_DIR="$PWD/$OUT_DIR"
 fi
 
 CRATE_DIR="$AID_MVVM_DIR/samples/sample-client-core"
@@ -96,7 +105,7 @@ if [ -z "$LIB_FILE" ]; then
 fi
 
 printf '%s\n' "Generating bindings..."
-"$CRATE_DIR/scripts/generate-bindings.sh" --out-dir "$OUT_DIR/raw"
+(cd "$CRATE_DIR" && "$CRATE_DIR/scripts/generate-bindings.sh" --out-dir "$OUT_DIR/raw")
 
 rm -rf "$OUT_DIR/CSampleClientCoreFFI" "$OUT_DIR/SampleClientCoreBindings" "$OUT_DIR/lib"
 mkdir -p "$OUT_DIR/CSampleClientCoreFFI/include" "$OUT_DIR/SampleClientCoreBindings" "$OUT_DIR/lib"
