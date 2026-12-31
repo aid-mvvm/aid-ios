@@ -12,8 +12,8 @@ final class SampleClientCoreIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testSampleAppDispatchUpdatesPublishedSnapshotOnMainThread() {
-        let app = SampleApp(config: makeConfig())
+    func testSampleAppDispatchUpdatesPublishedSnapshotOnMainThread() throws {
+        let app = try SampleApp(config: makeConfig())
         let store = ClientCoreStore(binding: SampleAppBinding(app: app))
 
         var receivedSnapshots: [AppSnapshot] = []
@@ -42,24 +42,24 @@ final class SampleClientCoreIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testSampleAppBackgroundDispatchDeliversSnapshotOnMainThread() {
-        let app = SampleApp(config: makeConfig())
+    func testSampleAppBackgroundDispatchDeliversSnapshotOnMainThread() throws {
+        let app = try SampleApp(config: makeConfig())
         let store = ClientCoreStore(binding: SampleAppBinding(app: app))
 
         let expectation = expectation(description: "Snapshot delivered on main thread")
         var cancellables = Set<AnyCancellable>()
         store.$snapshot
             .dropFirst()
-            .sink { _ in
+            .sink { snapshot in
                 XCTAssertTrue(Thread.isMainThread)
-                XCTAssertTrue(store.state.loading)
+                XCTAssertTrue(snapshot.state.loading)
                 expectation.fulfill()
             }
             .store(in: &cancellables)
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try app.dispatch(event: .loadItems)
+                _ = try app.dispatch(event: .loadItems)
             } catch {
                 XCTFail("Background dispatch failed: \(error)")
             }
@@ -70,8 +70,8 @@ final class SampleClientCoreIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testSampleAppEmptyItemIdMapsToClientCoreDomainError() {
-        let app = SampleApp(config: makeConfig())
+    func testSampleAppEmptyItemIdMapsToClientCoreDomainError() throws {
+        let app = try SampleApp(config: makeConfig())
         let store = ClientCoreStore(binding: SampleAppBinding(app: app))
 
         XCTAssertThrowsError(try store.dispatch(.selectItem(itemId: ""))) { error in
@@ -81,8 +81,8 @@ final class SampleClientCoreIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testSampleAppClosedStoreMapsScreenClosedError() {
-        let app = SampleApp(config: makeConfig())
+    func testSampleAppClosedStoreMapsScreenClosedError() throws {
+        let app = try SampleApp(config: makeConfig())
         let store = ClientCoreStore(binding: SampleAppBinding(app: app))
 
         _ = store.close()

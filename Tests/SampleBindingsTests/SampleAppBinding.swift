@@ -40,11 +40,11 @@ struct SampleAppBinding: ClientCoreBinding {
 
     func addSnapshotObserver(_ onSnapshot: @escaping @Sendable (Snapshot) -> Void) -> ObserverToken {
         let bridge = SampleObserverBridge(handler: onSnapshot)
-        return app.addSnapshotObserver(bridge)
+        return app.addObserver(observer: bridge)
     }
 
     func removeSnapshotObserver(_ token: ObserverToken) -> Bool {
-        app.removeSnapshotObserver(token)
+        app.removeObserver(observerId: token)
     }
 
     func close() -> [CancelEffect] {
