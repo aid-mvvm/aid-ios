@@ -21,7 +21,7 @@ struct SampleAppBinding: ClientCoreBinding {
     typealias Event = SampleEvent
     typealias DispatchOutcome = AppDispatchOutcome
     typealias ObserverToken = ObserverId
-    typealias CancelEffect = CancelEffect
+    typealias CancelEffect = SampleClientCoreBindings.CancelEffect
     typealias Failure = SampleError
 
     private let app: SampleApp
