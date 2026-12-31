@@ -126,7 +126,7 @@ public struct ItemsListView: View {
         case .loaded(let items):
             ScrollView {
                 VStack(spacing: 12) {
-                    ForEach(items) { item in
+                    ForEach(items, id: \.id) { item in
                         Button {
                             _ = try? controller.openItem(item.id)
                         } label: {

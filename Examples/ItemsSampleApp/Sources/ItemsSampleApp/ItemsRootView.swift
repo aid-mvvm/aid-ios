@@ -10,28 +10,22 @@ public struct ItemsRootView: View {
         self.controller = controller
     }
 
+    @ViewBuilder
+    private func routeView(for route: ItemsRoute) -> some View {
+        switch route {
+        case .list:
+            ItemsListView(controller: controller)
+        case .detail(let itemId):
+            ItemDetailView(itemId: itemId, controller: controller)
+        }
+    }
+
     public var body: some View {
         ClientCoreNavigationView(
             store: controller.store,
             adapter: controller.adapter,
-            root: { route in
-                switch route {
-                case .list:
-                    ItemsListView(controller: controller)
-                case .detail:
-                    ItemsListView(controller: controller)
-                }
-            },
-            destination: { route in
-                AnyView(
-                    switch route {
-                    case .list:
-                        ItemsListView(controller: controller)
-                    case .detail(let itemId):
-                        ItemDetailView(itemId: itemId, controller: controller)
-                    }
-                )
-            }
+            root: { routeView(for: $0) },
+            destination: { routeView(for: $0) }
         )
         .onOpenURL { url in
             _ = try? controller.openDeepLink(url)

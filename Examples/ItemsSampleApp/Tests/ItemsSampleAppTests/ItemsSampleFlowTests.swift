@@ -10,7 +10,7 @@ import ItemsSampleApp
 @MainActor
 final class ItemsSampleFlowTests: XCTestCase {
     private func renderImage<Content: View>(_ content: Content, colorScheme: ColorScheme) -> CGImage? {
-        let renderer = ImageRenderer(content: content.preferredColorScheme(colorScheme))
+        let renderer = ImageRenderer(content: content.preferredColorScheme(colorScheme).environment(\.colorScheme, colorScheme))
         renderer.scale = 2.0
         return renderer.cgImage
     }
