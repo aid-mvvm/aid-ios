@@ -121,7 +121,7 @@ final class ItemsSampleFlowTests: XCTestCase {
         try controller.loadList()
 
         let listView = ItemsScreenPreviewFrame(title: "Items", showBack: false) {
-            ItemsListView(controller: controller)
+            ItemsListView(controller: controller, scrollable: false)
         }
         let listLightImage = renderImage(listView, colorScheme: .light)
         let listDarkImage = renderImage(listView, colorScheme: .dark)
@@ -130,7 +130,7 @@ final class ItemsSampleFlowTests: XCTestCase {
 
         try controller.openItem("item-2")
         let detailView = ItemsScreenPreviewFrame(title: "Item Detail", showBack: true) {
-            ItemDetailView(itemId: "item-2", controller: controller)
+            ItemDetailView(itemId: "item-2", controller: controller, scrollable: false)
         }
         let detailLightImage = renderImage(detailView, colorScheme: .light)
         let detailDarkImage = renderImage(detailView, colorScheme: .dark)

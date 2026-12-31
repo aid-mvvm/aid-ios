@@ -7,11 +7,13 @@ public struct ItemDetailView: View {
     private let itemId: String
     @ObservedObject private var store: ClientCoreStore<ItemsAppBinding>
     @ObservedObject private var controller: ItemsSampleController
+    private let scrollable: Bool
 
-    public init(itemId: String, controller: ItemsSampleController) {
+    public init(itemId: String, controller: ItemsSampleController, scrollable: Bool = true) {
         self.itemId = itemId
         self.controller = controller
         self.store = controller.store
+        self.scrollable = scrollable
     }
 
     public var body: some View {
@@ -44,24 +46,34 @@ public struct ItemDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding()
         case .loaded(let item):
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(item.title)
-                        .font(.title2.bold())
-                        .foregroundStyle(.primary)
-                    Text(item.subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Divider()
-                    Text(item.body)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    Button("Back to Items") {
-                        controller.goBack()
-                    }
+            if scrollable {
+                ScrollView {
+                    loadedDetailContent(item)
                 }
-                .padding()
+            } else {
+                loadedDetailContent(item)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+    }
+
+    @ViewBuilder
+    private func loadedDetailContent(_ item: ItemsAppBinding.Item) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(item.title)
+                .font(.title2.bold())
+                .foregroundStyle(.primary)
+            Text(item.subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Divider()
+            Text(item.body)
+                .font(.body)
+                .foregroundStyle(.primary)
+            Button("Back to Items") {
+                controller.goBack()
+            }
+        }
+        .padding()
     }
 }

@@ -33,10 +33,12 @@ enum AdaptiveColor {
 public struct ItemsListView: View {
     @ObservedObject private var store: ClientCoreStore<ItemsAppBinding>
     @ObservedObject private var controller: ItemsSampleController
+    private let scrollable: Bool
 
-    public init(controller: ItemsSampleController) {
+    public init(controller: ItemsSampleController, scrollable: Bool = true) {
         self.controller = controller
         self.store = controller.store
+        self.scrollable = scrollable
     }
 
     public var body: some View {
@@ -124,35 +126,45 @@ public struct ItemsListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding()
         case .loaded(let items):
-            ScrollView {
-                VStack(spacing: 12) {
-                    ForEach(items, id: \.id) { item in
-                        Button {
-                            _ = try? controller.openItem(item.id)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title)
-                                        .font(.headline)
-                                        .foregroundStyle(.primary)
-                                    Text(item.subtitle)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(AdaptiveColor.card)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                        .buttonStyle(.plain)
-                    }
+            if scrollable {
+                ScrollView {
+                    loadedItemsContent(items)
                 }
-                .padding()
+            } else {
+                loadedItemsContent(items)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
+    }
+
+    @ViewBuilder
+    private func loadedItemsContent(_ items: [ItemsAppBinding.Item]) -> some View {
+        VStack(spacing: 12) {
+            ForEach(items, id: \.id) { item in
+                Button {
+                    _ = try? controller.openItem(item.id)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            Text(item.subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AdaptiveColor.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding()
     }
 }
