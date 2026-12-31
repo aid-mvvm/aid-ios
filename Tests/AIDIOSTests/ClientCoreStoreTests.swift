@@ -57,6 +57,13 @@ struct UnexpectedTestError: Error, Sendable, Equatable {
 }
 
 final class MockClientCoreBinding: ClientCoreBinding, @unchecked Sendable {
+    typealias Snapshot = MockSnapshot
+    typealias Event = MockEvent
+    typealias DispatchOutcome = MockOutcome
+    typealias ObserverToken = Int
+    typealias CancelEffect = MockCancelEffect
+    typealias Failure = MockDomainError
+
     private let lock = NSLock()
     private var currentSnapshot: MockSnapshot
     private var observers: [Int: @Sendable (MockSnapshot) -> Void] = [:]
