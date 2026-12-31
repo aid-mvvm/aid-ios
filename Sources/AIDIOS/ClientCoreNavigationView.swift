@@ -23,17 +23,17 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
             })) {
                 if let rootRoute = adapter.rootRoute {
                     root(rootRoute)
+                        .navigationDestination(for: Navigation.Route.self) { route in
+                            destination(route)
+                        }
                 } else {
                     EmptyView()
                 }
             }
-            .navigationDestination(for: Navigation.Route.self) { route in
-                destination(route)
-            }
         )
     }
 
-    private func presentingModal<Content: View>(_ content: Content, at index: Int = 0) -> some View {
+    private func presentingModal<Content: View>(_ content: Content, at index: Int = 0) -> AnyView {
         let isPresented = Binding<Bool>(get: {
             adapter.isModalPresented(at: index)
         }, set: { newValue in
@@ -41,18 +41,18 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
         })
         if adapter.presentationStyle(at: index) == .fullScreen {
             #if os(iOS)
-            return content.fullScreenCover(isPresented: isPresented) {
+            return AnyView(content.fullScreenCover(isPresented: isPresented) {
                 ModalView(adapter: adapter, destination: destination, index: index)
-            }
+            })
             #else
-            return content.sheet(isPresented: isPresented) {
+            return AnyView(content.sheet(isPresented: isPresented) {
                 ModalView(adapter: adapter, destination: destination, index: index)
-            }
+            })
             #endif
         } else {
-            return content.sheet(isPresented: isPresented) {
+            return AnyView(content.sheet(isPresented: isPresented) {
                 ModalView(adapter: adapter, destination: destination, index: index)
-            }
+            })
         }
     }
 
@@ -71,17 +71,17 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
                 })) {
                     if let modalRoot = adapter.modalRoot(at: index) {
                         destination(modalRoot)
+                            .navigationDestination(for: Navigation.Route.self) { route in
+                                destination(route)
+                            }
                     } else {
                         EmptyView()
                     }
                 }
-                .navigationDestination(for: Navigation.Route.self) { route in
-                    destination(route)
-                }
             )
         }
 
-        private func presentingNextModal<Content: View>(_ content: Content) -> some View {
+        private func presentingNextModal<Content: View>(_ content: Content) -> AnyView {
             let nextIndex = index + 1
             let isPresented = Binding<Bool>(get: {
                 adapter.isModalPresented(at: nextIndex)
@@ -90,18 +90,18 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
             })
             if adapter.presentationStyle(at: nextIndex) == .fullScreen {
                 #if os(iOS)
-                return content.fullScreenCover(isPresented: isPresented) {
+                return AnyView(content.fullScreenCover(isPresented: isPresented) {
                     ModalView(adapter: adapter, destination: destination, index: nextIndex)
-                }
+                })
                 #else
-                return content.sheet(isPresented: isPresented) {
+                return AnyView(content.sheet(isPresented: isPresented) {
                     ModalView(adapter: adapter, destination: destination, index: nextIndex)
-                }
+                })
                 #endif
             } else {
-                return content.sheet(isPresented: isPresented) {
+                return AnyView(content.sheet(isPresented: isPresented) {
                     ModalView(adapter: adapter, destination: destination, index: nextIndex)
-                }
+                })
             }
         }
     }
