@@ -5,9 +5,9 @@ language: english
 code:
   primary_language: swift
   frameworks:
-    - UIKit
+    - SwiftUI
+    - Combine
     - Foundation
-    - CoreData
 
 # Formatting Rules
 formatting:
@@ -20,7 +20,7 @@ formatting:
 
 # Swift Specific
 swift:
-  version: 5.0
+  version: 6.0
   style_guide: apple
   # Swift formatting preferences
   formatting:
@@ -30,13 +30,16 @@ swift:
 
 # iOS Specific
 ios:
-  minimum_deployment_target: 15.0
+  minimum_deployment_target: 16.0
   device_orientation:
     - portrait
     - landscape
   interface_style:
     - light
     - dark
+
+macos:
+  minimum_deployment_target: 13.0
 
 # Exclusions
 exclude:
@@ -46,3 +49,5 @@ exclude:
     - DerivedData/
     - build/
     - "*.xcworkspace"
+    - .build/
+    - .generated/
