@@ -25,22 +25,23 @@ final class SampleNavigationIntegrationTests: XCTestCase {
         SampleConfig(apiBaseUrl: "https://example.invalid", environment: "test", maxItems: 50)
     }
 
-    private func makeAdapter() throws -> ClientCoreNavigationAdapter<SampleAppBinding, AppNavigationState> {
+    private func makeAdapter() throws -> (store: ClientCoreStore<SampleAppBinding>, adapter: ClientCoreNavigationAdapter<SampleAppBinding, AppNavigationState>) {
         let app = try SampleApp(config: makeConfig())
         let store = ClientCoreStore(binding: SampleAppBinding(app: app))
-        return ClientCoreNavigationAdapter(
+        let adapter = ClientCoreNavigationAdapter(
             store: store,
             navigation: { $0.navigation },
             popEvent: .navigate(action: .pop),
             dismissModalEvent: .navigate(action: .dismissModal)
         )
+        return (store: store, adapter: adapter)
     }
 
     @MainActor
     func testPushRendersSettingsOnNavigationPath() throws {
-        let adapter = try makeAdapter()
+        let (store, adapter) = try makeAdapter()
 
-        XCTAssertNoThrow(try adapter.store.dispatch(.navigate(action: .push(route: .settings))))
+        XCTAssertNoThrow(try store.dispatch(.navigate(action: .push(route: .settings))))
 
         XCTAssertEqual(adapter.rootRoute, .home)
         XCTAssertEqual(adapter.path, [.settings])
@@ -49,9 +50,9 @@ final class SampleNavigationIntegrationTests: XCTestCase {
 
     @MainActor
     func testSwipeBackSendsPopAndRendersHome() throws {
-        let adapter = try makeAdapter()
+        let (store, adapter) = try makeAdapter()
 
-        XCTAssertNoThrow(try adapter.store.dispatch(.navigate(action: .push(route: .settings))))
+        XCTAssertNoThrow(try store.dispatch(.navigate(action: .push(route: .settings))))
         XCTAssertEqual(adapter.path, [.settings])
 
         let popCount = adapter.applyPathChange([])
@@ -63,9 +64,9 @@ final class SampleNavigationIntegrationTests: XCTestCase {
 
     @MainActor
     func testPresentSheetRendersModalState() throws {
-        let adapter = try makeAdapter()
+        let (store, adapter) = try makeAdapter()
 
-        XCTAssertNoThrow(try adapter.store.dispatch(.navigate(action: .presentModal(route: .helpModal, presentation: .sheet))))
+        XCTAssertNoThrow(try store.dispatch(.navigate(action: .presentModal(route: .helpModal, presentation: .sheet))))
 
         XCTAssertEqual(adapter.modals.count, 1)
         XCTAssertEqual(adapter.modalRoot(at: 0), .helpModal)
@@ -75,9 +76,9 @@ final class SampleNavigationIntegrationTests: XCTestCase {
 
     @MainActor
     func testSheetDismissalSendsDismissAndClearsModal() throws {
-        let adapter = try makeAdapter()
+        let (store, adapter) = try makeAdapter()
 
-        XCTAssertNoThrow(try adapter.store.dispatch(.navigate(action: .presentModal(route: .helpModal, presentation: .sheet))))
+        XCTAssertNoThrow(try store.dispatch(.navigate(action: .presentModal(route: .helpModal, presentation: .sheet))))
         XCTAssertEqual(adapter.modals.count, 1)
 
         let dismissed = adapter.applyModalPresentationChange(at: 0, isPresented: false)
@@ -89,12 +90,12 @@ final class SampleNavigationIntegrationTests: XCTestCase {
 
     @MainActor
     func testPopAfterPushMatchesFixtureNavigation() throws {
-        let adapter = try makeAdapter()
+        let (store, adapter) = try makeAdapter()
 
-        XCTAssertNoThrow(try adapter.store.dispatch(.navigate(action: .push(route: .settings))))
+        XCTAssertNoThrow(try store.dispatch(.navigate(action: .push(route: .settings))))
         XCTAssertEqual(adapter.navigationState.activeStack, [.home, .settings])
 
-        XCTAssertNoThrow(try adapter.store.dispatch(.navigate(action: .pop)))
+        XCTAssertNoThrow(try store.dispatch(.navigate(action: .pop)))
 
         XCTAssertEqual(adapter.navigationState.activeStack, [.home])
         XCTAssertEqual(adapter.path, [])
