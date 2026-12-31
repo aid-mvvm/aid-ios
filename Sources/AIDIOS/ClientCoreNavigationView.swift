@@ -57,7 +57,7 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
     }
 
     @MainActor
-    private struct ModalView<StoreBinding: ClientCoreBinding, Navigation: ClientCoreNavigationState, Destination: View>: View {
+    private struct ModalView: View {
         let adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>
         let destination: (Navigation.Route) -> Destination
         let index: Int
