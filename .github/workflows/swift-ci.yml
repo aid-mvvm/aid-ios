@@ -20,7 +20,7 @@ env:
 jobs:
   swift-macos:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -35,9 +35,26 @@ jobs:
       - name: Build
         run: swift build
 
-      - name: Test
+      - name: Test wrapper
         run: swift test
 
       - name: Build for iOS Simulator
         run: |
           CODE_SIGNING_ALLOWED=NO xcodebuild build -quiet -scheme AIDIOS -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData"
+
+      - name: Check out sample client-core source
+        uses: actions/checkout@v7
+        with:
+          repository: aid-mvvm/aid-mvvm
+          ref: f2d419d3242311ddd78f0d0621a5579fa5ea789d
+          path: .generated/aid-mvvm
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.1
+
+      - name: Generate sample Swift bindings
+        run: bash scripts/generate-sample-bindings.sh --aid-mvvm-dir .generated/aid-mvvm
+
+      - name: Run sample integration tests
+        run: swift test --filter SampleBindingsTests
