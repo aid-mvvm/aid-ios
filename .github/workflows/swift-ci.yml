@@ -46,7 +46,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: aid-mvvm/aid-mvvm
-          ref: f2d419d3242311ddd78f0d0621a5579fa5ea789d
+          ref: 8b4be82365eee9c3debb8076350a6ed7fe113a3b
           path: .generated/aid-mvvm
           persist-credentials: false
 
@@ -58,3 +58,16 @@ jobs:
 
       - name: Run sample integration tests
         run: swift test --filter SampleBindingsTests
+
+      - name: Run sample app flow tests and capture screenshots
+        env:
+          AID_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+        run: swift test --filter ItemsSampleAppTests
+
+      - name: Upload sample app screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-sample-screenshots
+          path: ${{ runner.temp }}/screenshots/*.png
+          retention-days: 7
+          if-no-files-found: error
