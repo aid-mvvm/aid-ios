@@ -34,6 +34,16 @@ if FileManager.default.fileExists(atPath: sampleBindingsFile) {
             name: "SampleBindingsTests",
             dependencies: ["AIDIOS", "SampleClientCoreBindings"],
             path: "Tests/SampleBindingsTests"
+        ),
+        .target(
+            name: "ItemsSampleApp",
+            dependencies: ["AIDIOS", "SampleClientCoreBindings"],
+            path: "Examples/ItemsSampleApp/Sources/ItemsSampleApp"
+        ),
+        .testTarget(
+            name: "ItemsSampleAppTests",
+            dependencies: ["ItemsSampleApp", "AIDIOS", "SampleClientCoreBindings"],
+            path: "Examples/ItemsSampleApp/Tests/ItemsSampleAppTests"
         )
     ])
 }
