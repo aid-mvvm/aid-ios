@@ -1,3 +1,5 @@
+import SwiftUI
+
 /// View-level registry for custom SwiftUI transitions by name.
 /// Name-only registration in `ClientCoreTransitionRegistry` is
 /// unchanged; this registry additionally stores the `AnyTransition`

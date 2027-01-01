@@ -131,8 +131,8 @@ public final class ClientCoreTransitionDiagnostics {
         lastDisplayLinkTimestamp = nil
         #if canImport(os)
         signpostState = signposter.beginInterval(
-            name: "transition",
-            id: OSSignpostID(rawValue: sequenceId)
+            "transition",
+            id: OSSignpostID(sequenceId)
         )
         #endif
         #if os(iOS)

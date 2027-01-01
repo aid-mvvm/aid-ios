@@ -106,6 +106,8 @@ public enum ClientCoreNavigationTransitionMapping {
             )
         }
         switch resolved.transition {
+        case .none:
+            return result(.none, timing: nil, resolved: resolved)
         case .platformDefault:
             return mapPlatformDefault(resolved)
         case .slide(let direction, let timing):
