@@ -661,6 +661,70 @@ def _run_capture(args: argparse.Namespace) -> int:
                 error_markers = ("error:", "failed", "XCTAssert", "TourError")
                 for line in [line for line in lines if any(marker in line for marker in error_markers)][:60]:
                     print(line, file=sys.stderr)
+                xcresult_path = diagnostics_dir / f"{mode}.xcresult"
+                try:
+                    summary_result = subprocess.run(
+                        [
+                            "xcrun",
+                            "xcresulttool",
+                            "get",
+                            "test-results",
+                            "summary",
+                            "--path",
+                            str(xcresult_path),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    if summary_result.stdout:
+                        print(summary_result.stdout, file=sys.stderr)
+                    if summary_result.stderr:
+                        print(summary_result.stderr, file=sys.stderr)
+                    (diagnostics_dir / f"{mode}-summary.json").write_text(
+                        summary_result.stdout, encoding="utf-8"
+                    )
+                except Exception as exc:
+                    print(
+                        f"warning: failed to extract xcresult summary for mode {mode}: {exc}",
+                        file=sys.stderr,
+                    )
+                try:
+                    tests_result = subprocess.run(
+                        [
+                            "xcrun",
+                            "xcresulttool",
+                            "get",
+                            "test-results",
+                            "tests",
+                            "--path",
+                            str(xcresult_path),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    (diagnostics_dir / f"{mode}-tests.json").write_text(
+                        tests_result.stdout, encoding="utf-8"
+                    )
+                except Exception as exc:
+                    print(
+                        f"warning: failed to extract xcresult tests for mode {mode}: {exc}",
+                        file=sys.stderr,
+                    )
+                try:
+                    status_source = control_dir / "status.json"
+                    if status_source.is_file():
+                        shutil.copy2(status_source, diagnostics_dir / f"{mode}-status.json")
+                        print(
+                            status_source.read_text(encoding="utf-8", errors="ignore"),
+                            file=sys.stderr,
+                        )
+                except Exception as exc:
+                    print(
+                        f"warning: failed to copy status.json for mode {mode}: {exc}",
+                        file=sys.stderr,
+                    )
                 raise CaptureError(f"UI test failed for mode {mode} (exit code {process.returncode})")
 
             completed_path = control_dir / f"completed-{mode}.json"
