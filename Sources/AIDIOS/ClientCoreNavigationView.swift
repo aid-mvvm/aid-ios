@@ -6,16 +6,124 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
     private let adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>
     private let root: (Navigation.Route) -> Root
     private let destination: (Navigation.Route) -> Destination
+    private let transitionViewRegistry: ClientCoreTransitionViewRegistry?
+    private let transitionDiagnostics: ClientCoreTransitionDiagnostics?
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var shouldAnimateState = false
 
     public init(store: ClientCoreStore<StoreBinding>, adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>, root: @escaping (Navigation.Route) -> Root, destination: @escaping (Navigation.Route) -> Destination) {
         self.store = store
         self.adapter = adapter
         self.root = root
         self.destination = destination
+        self.transitionViewRegistry = nil
+        self.transitionDiagnostics = nil
+    }
+
+    public init(
+        store: ClientCoreStore<StoreBinding>,
+        adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>,
+        root: @escaping (Navigation.Route) -> Root,
+        destination: @escaping (Navigation.Route) -> Destination,
+        transitionViewRegistry: ClientCoreTransitionViewRegistry?
+    ) {
+        self.store = store
+        self.adapter = adapter
+        self.root = root
+        self.destination = destination
+        self.transitionViewRegistry = transitionViewRegistry
+        self.transitionDiagnostics = nil
+    }
+
+    public init(
+        store: ClientCoreStore<StoreBinding>,
+        adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>,
+        root: @escaping (Navigation.Route) -> Root,
+        destination: @escaping (Navigation.Route) -> Destination,
+        transitionViewRegistry: ClientCoreTransitionViewRegistry?,
+        transitionDiagnostics: ClientCoreTransitionDiagnostics?
+    ) {
+        self.store = store
+        self.adapter = adapter
+        self.root = root
+        self.destination = destination
+        self.transitionViewRegistry = transitionViewRegistry
+        self.transitionDiagnostics = transitionDiagnostics
+    }
+
+    private var transitionEnvironment: ClientCoreTransitionEnvironment {
+        var registered = transitionViewRegistry?.registeredNames ?? []
+        registered.formUnion(adapter.transitionRegistry?.registeredNames ?? [])
+        return ClientCoreTransitionEnvironment(
+            reduceMotion: reduceMotion,
+            layoutDirectionIsRTL: layoutDirection == .rightToLeft,
+            zoomSourceAvailable: true,
+            registeredCustomTransitions: registered,
+            animationsDisabled: false
+        )
+    }
+
+    private var resolvedSequenceId: UInt64? {
+        adapter.resolvedTransition?.sequenceId
+    }
+
+    private func trackSequence<Content: View>(
+        _ content: Content
+    ) -> AnyView {
+        AnyView(
+            content.onChange(of: resolvedSequenceId) { newId in
+                guard let newId else {
+                    shouldAnimateState = false
+                    return
+                }
+                shouldAnimateState = adapter.transitionSequenceTracker
+                    .shouldAnimate(sequenceId: newId)
+                if shouldAnimateState {
+                    beginDiagnosticsIfNeeded(sequenceId: newId)
+                }
+            }
+        )
+    }
+
+    private func beginDiagnosticsIfNeeded(sequenceId: UInt64) {
+        guard let transitionDiagnostics,
+              transitionDiagnostics.isEnabled else { return }
+        transitionDiagnostics.beginTransition(sequenceId: sequenceId)
+        let native = adapter.resolvedNativeTransition(
+            environment: transitionEnvironment
+        )
+        let duration = ClientCoreTransitionAnimationConverter
+            .durationSeconds(for: native?.timing)
+        Task { @MainActor in
+            try? await Task.sleep(
+                nanoseconds: UInt64(duration * 1_000_000_000)
+            )
+            transitionDiagnostics.endTransition()
+        }
     }
 
     public var body: some View {
-        presentingModal(
+        let resolved = adapter.resolvedNativeTransition(
+            environment: transitionEnvironment
+        )
+        if resolved?.requiresCustomContainer == true {
+            return trackSequence(presentingModal(
+                ClientCoreNavigationTransitionContainer(
+                    stack: adapter.navigationState.activeStack,
+                    root: root,
+                    destination: destination,
+                    resolved: resolved,
+                    shouldAnimate: shouldAnimateState,
+                    viewRegistry: transitionViewRegistry,
+                    popAction: popOnce,
+                    swipePopAction: popOnce
+                )
+            ))
+        }
+        return trackSequence(presentingModal(
             NavigationStack(path: Binding<[Navigation.Route]>(get: {
                 adapter.path
             }, set: { newValue in
@@ -30,7 +138,17 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
                     EmptyView()
                 }
             }
-        )
+            .transaction { transaction in
+                if resolved?.transition == .none {
+                    transaction.disablesAnimations = true
+                }
+            }
+        ))
+    }
+
+    private func popOnce() {
+        let updatedPath = Array(adapter.path.dropLast())
+        adapter.applyPathChange(updatedPath)
     }
 
     private func presentingModal<Content: View>(_ content: Content, at index: Int = 0) -> AnyView {

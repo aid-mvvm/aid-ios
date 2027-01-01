@@ -8,6 +8,49 @@ Each consuming app generates its own UniFFI Swift bindings from its `<prefix>-cl
 
 The package also provides `ClientCoreNavigationView` and `ClientCoreNavigationAdapter`. They render the router's current navigation state: a `NavigationStack` driven by the router stack, and sheets or full-screen covers driven by modal state. User back navigation, including swipe-back, and sheet dismissal are sent to the router as events, and the view then renders the updated navigation state. On macOS, full-screen modals are presented as sheets. The adapter does not use UIKit.
 
+## Navigation transitions
+
+`ClientCoreNavigationView` renders the router navigation state. Apps
+may supply optional resolved transition data through
+`ClientCoreNavigationState.resolvedTransition`, which defaults to
+`nil`. Existing apps that do not supply it keep the native
+`NavigationStack` behavior.
+
+Default push and pop keep the native `NavigationStack` animation and
+interactive edge swipe-back. A canceled swipe dispatches nothing, and
+a completed swipe dispatches exactly one pop. A pop rejected by a
+guard leaves the router state unchanged, and the view shows the
+router stack again.
+
+The opt-in transition container is used only for non-default
+transitions: slide directions, fade, scale, and replace and reset
+as crossfade. The `none` transition, used for deep links and
+restore, disables animations.
+
+iOS 16 and macOS 13 remain the minimums. Zoom uses a crossfade
+fallback on iOS 16 and 17 and when the zoom source is missing.
+
+Custom transitions are registered by name with a SwiftUI transition
+in `ClientCoreTransitionViewRegistry` and passed with the
+`ClientCoreNavigationView` initializer that accepts a registry.
+Unregistered names use the declared fallback.
+
+Reduced motion, from `accessibilityReduceMotion`, maps transitions
+except `none` to a crossfade of at most 150 ms.
+
+Each resolved sequence animates only once, and the latest sequence
+wins during interruptions.
+
+The copied fixture `fixtures/transitions/navigation_transitions.json`
+comes from aid-mvvm commit
+`c85e6b3b1ed52d8acf85ec5571c491f9d735e72d`.
+
+`ClientCoreTransitionDiagnostics` is opt-in and disabled by default.
+It reports frame count, missed frames, and main-thread stalls of
+50 ms or more. Frame budgets are 16.67 ms at 60 Hz and 8.33 ms at
+120 Hz, with a 99% on-time target. Real-device measurement needs a
+device or Instruments; CI runs on a simulator or macOS host.
+
 ## Sample app
 
 See [Examples/ItemsSampleApp/README.md](Examples/ItemsSampleApp/README.md) for the iOS 16+ SwiftUI sample app. Swift CI also runs `ItemsSampleAppTests` against the pinned aid-mvvm sample-client-core bindings.
