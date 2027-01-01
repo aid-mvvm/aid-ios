@@ -46,9 +46,18 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: aid-mvvm/aid-mvvm
-          ref: 8b4be82365eee9c3debb8076350a6ed7fe113a3b
+          ref: refs/tags/v0.1.0
           path: .generated/aid-mvvm
           persist-credentials: false
+
+      - name: Verify framework tag commit
+        run: |
+          HEAD="$(git -C .generated/aid-mvvm rev-parse HEAD)"
+          printf '%s\n' "aid-mvvm HEAD: $HEAD"
+          if [ "$HEAD" != "b502b9f54057146b784304c79d673a4155e5982e" ]; then
+            printf '%s\n' "error: expected aid-mvvm commit b502b9f54057146b784304c79d673a4155e5982e, got $HEAD" >&2
+            exit 1
+          fi
 
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@1.100.1
