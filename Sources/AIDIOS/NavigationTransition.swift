@@ -1,7 +1,7 @@
 import Foundation
 
 /// Direction of a slide transition, as resolved by the Rust router.
-public enum ClientCoreSlideDirection: String, Sendable, Equatable {
+public enum ClientCoreSlideDirection: String, Sendable, Equatable, Decodable {
     case leading
     case trailing
     case up
@@ -41,7 +41,7 @@ public enum ClientCoreSlideDirection: String, Sendable, Equatable {
 }
 
 /// Easing curve for a duration-based transition timing.
-public enum ClientCoreTransitionEasing: String, Sendable, Equatable {
+public enum ClientCoreTransitionEasing: String, Sendable, Equatable, Decodable {
     case linear
     case easeIn = "ease_in"
     case easeOut = "ease_out"
@@ -236,7 +236,7 @@ public enum ClientCoreNavigationTransition: Sendable, Equatable, Decodable {
 }
 
 /// Direction of a resolved navigation change, relative to the stack.
-public enum ClientCoreTransitionDirection: String, Sendable, Equatable {
+public enum ClientCoreTransitionDirection: String, Sendable, Equatable, Decodable {
     case forward
     case reverse
     case neutral
@@ -264,7 +264,7 @@ public enum ClientCoreTransitionDirection: String, Sendable, Equatable {
 }
 
 /// The kind of navigation change a resolved transition describes.
-public enum ClientCoreNavigationTransitionKind: String, Sendable, Equatable {
+public enum ClientCoreNavigationTransitionKind: String, Sendable, Equatable, Decodable {
     case push
     case pop
     case popToRoot = "pop_to_root"
