@@ -234,7 +234,7 @@ public final class ClientCoreTransitionDiagnostics {
         lastDisplayLinkTimestamp = nil
     }
 
-    private func handleDisplayLink(_ link: CADisplayLink) {
+    internal func handleDisplayLink(_ link: CADisplayLink) {
         guard isEnabled, isMeasuring else { return }
         if !hasExplicitRefreshRate {
             let duration = link.targetTimestamp - link.timestamp
