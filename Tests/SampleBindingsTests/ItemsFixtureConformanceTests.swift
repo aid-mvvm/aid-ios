@@ -175,8 +175,8 @@ final class ItemsFixtureConformanceTests: XCTestCase {
     }
 
     private func checkOutcome(_ outcome: ItemsDispatchOutcome, expected: [String: Any], context: String, app: ItemsApp) -> Bool {
-        if expected["error"] != nil {
-            XCTFail("\(context): expected error \(String(describing: expected["error"])), but call succeeded"); return false
+        if let errorValue = expected["error"], !(errorValue is NSNull) {
+            XCTFail("\(context): expected error \(String(describing: errorValue)), but call succeeded"); return false
         }
         if let expectedState = expected["state"] as? [String: Any],
            !assertJSONEqual(actual: stateJSON(outcome.snapshot.state), expected: expectedState, context: "\(context) state") { return false }
@@ -286,6 +286,14 @@ final class ItemsFixtureConformanceTests: XCTestCase {
         case "navigate": return .navigate(action: parseNavigationAction(json["action"] as? [String: Any] ?? [:], context: context))
         case "back": return .back
         case "open_deep_link": return .openDeepLink(url: str("url"))
+        case "select_tab": return .selectTab(tabId: tabId(json["tab_id"] as? [String: Any] ?? [:]))
+        case "close_tab": return .closeTab(tabId: tabId(json["tab_id"] as? [String: Any] ?? [:]))
+        case "close_other_tabs": return .closeOtherTabs(tabId: tabId(json["tab_id"] as? [String: Any] ?? [:]))
+        case "reorder_tab":
+            let toIndex = (json["to_index"] as? NSNumber)?.uint32Value ?? (json["toIndex"] as? NSNumber)?.uint32Value ?? 0
+            return .reorderTab(tabId: tabId(json["tab_id"] as? [String: Any] ?? [:]), toIndex: toIndex)
+        case "select_next_tab", "next_tab", "select_next": return .selectNextTab
+        case "select_previous_tab", "previous_tab", "select_previous": return .selectPreviousTab
         default: XCTFail("\(context): unsupported event kind \(json["kind"] ?? "nil")"); return .loadList
         }
     }
@@ -304,16 +312,27 @@ final class ItemsFixtureConformanceTests: XCTestCase {
         return ApiResponse(effectId: effectId, status: status, headers: headers, body: body)
     }
 
+    private func tabId(_ json: [String: Any]) -> TabId {
+        TabId(value: json["value"] as? String ?? "")
+    }
+
     private func parseNavigationAction(_ json: [String: Any], context: String) -> ItemsNavigationAction {
         func route(_ json: [String: Any]) -> ItemsRoute {
             switch json["kind"] as? String { case "detail": return .detail(itemId: json["item_id"] as? String ?? ""); default: return .list }
+        }
+        func presentation(_ value: Any?) -> ModalPresentation {
+            let kind: String?
+            if let string = value as? String { kind = string }
+            else if let object = value as? [String: Any] { kind = object["kind"] as? String }
+            else { kind = nil }
+            return kind == "full_screen" ? .fullScreen : .sheet
         }
         switch json["kind"] as? String {
         case "push": return .push(route: route(json["route"] as? [String: Any] ?? [:]))
         case "pop": return .pop
         case "back": return .back
         case "pop_to_root": return .popToRoot
-        case "present_modal": return .presentModal(route: route(json["route"] as? [String: Any] ?? [:]), presentation: (json["presentation"] as? String) == "full_screen" ? .fullScreen : .sheet)
+        case "present_modal": return .presentModal(route: route(json["route"] as? [String: Any] ?? [:]), presentation: presentation(json["presentation"]))
         case "dismiss_modal": return .dismissModal
         case "reset": return .reset(root: route(json["root"] as? [String: Any] ?? [:]))
         default: XCTFail("\(context): unsupported navigation action \(json["kind"] ?? "nil")"); return .popToRoot
@@ -326,7 +345,18 @@ final class ItemsFixtureConformanceTests: XCTestCase {
         ["list": listJSON(state.list), "detail": detailStatusJSON(state.detail),
          "active_list_effect_id": state.activeListEffectId.map { ["value": $0.value] as Any } ?? NSNull(),
          "active_detail_effect_id": state.activeDetailEffectId.map { ["value": $0.value] as Any } ?? NSNull(),
-         "navigation": navigationJSON(state.navigation)]
+         "navigation": navigationJSON(state.navigation),
+         "tabs": tabWorkspaceJSON(state.tabs)]
+    }
+    private func tabWorkspaceJSON(_ workspace: ItemsTabWorkspace) -> [String: Any] {
+        ["active_tab": workspace.activeTab.map { ["value": $0.value] as Any } ?? NSNull(),
+         "tabs": workspace.tabs.map(documentTabJSON)]
+    }
+    private func documentTabJSON(_ tab: ItemsDocumentTab) -> [String: Any] {
+        ["id": ["value": tab.id.value], "title": tab.title, "pinned": tab.pinned,
+         "navigation": navigationJSON(tab.navigation),
+         "outstanding_effects": tab.outstandingEffects.map { ["value": $0.value] as [String: Any] },
+         "detail": detailStatusJSON(tab.detail)]
     }
     private func listJSON(_ status: ItemsListStatus) -> [String: Any] {
         switch status {
