@@ -57,6 +57,7 @@ public struct ClientCoreResolvedNativeTransition: Sendable, Equatable {
     /// Timing to animate with; `nil` means use the platform default.
     public var timing: ClientCoreTransitionTiming?
     public var sequenceId: UInt64
+    public var direction: ClientCoreTransitionDirection
     /// Whether the opt-in custom container is required. `false` for
     /// `navigationStackDefault`, `none`, and `nativePresentation`.
     public var requiresCustomContainer: Bool
@@ -68,11 +69,13 @@ public struct ClientCoreResolvedNativeTransition: Sendable, Equatable {
         timing: ClientCoreTransitionTiming?,
         sequenceId: UInt64,
         requiresCustomContainer: Bool,
-        effectiveSlideDirection: ClientCoreSlideDirection? = nil
+        effectiveSlideDirection: ClientCoreSlideDirection? = nil,
+        direction: ClientCoreTransitionDirection = .forward
     ) {
         self.transition = transition
         self.timing = timing
         self.sequenceId = sequenceId
+        self.direction = direction
         self.requiresCustomContainer = requiresCustomContainer
         self.effectiveSlideDirection = effectiveSlideDirection
     }
@@ -203,7 +206,8 @@ public enum ClientCoreNavigationTransitionMapping {
             timing: timing,
             sequenceId: resolved.sequenceId,
             requiresCustomContainer: requiresContainer,
-            effectiveSlideDirection: effectiveSlideDirection
+            effectiveSlideDirection: effectiveSlideDirection,
+            direction: resolved.direction
         )
     }
 }

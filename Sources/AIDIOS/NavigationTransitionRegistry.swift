@@ -20,6 +20,10 @@ public struct ClientCoreTransitionViewRegistry {
     public func isRegistered(_ name: String) -> Bool {
         transitions[name] != nil
     }
+
+    public var registeredNames: Set<String> {
+        Set(transitions.keys)
+    }
 }
 
 /// Registration of custom transition names. Rendering is supplied later

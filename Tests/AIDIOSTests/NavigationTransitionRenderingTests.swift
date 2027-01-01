@@ -112,9 +112,7 @@ final class NavigationTransitionRenderingTests: XCTestCase {
     }
 
     func testZoomFallbackUsesOpacityTransition() {
-        let native = ClientCoreNativeTransition.zoom(
-            elementKey: "hero", timing: .platformDefault
-        )
+        let native = ClientCoreNativeTransition.zoomFallback
         let transition = ClientCoreTransitionAnimationConverter.transition(
             for: native,
             direction: .forward,

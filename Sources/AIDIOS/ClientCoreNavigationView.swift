@@ -11,6 +11,7 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var shouldAnimateState = false
 
     public init(store: ClientCoreStore<StoreBinding>, adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>, root: @escaping (Navigation.Route) -> Root, destination: @escaping (Navigation.Route) -> Destination) {
         self.store = store
@@ -35,12 +36,33 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
     }
 
     private var transitionEnvironment: ClientCoreTransitionEnvironment {
-        ClientCoreTransitionEnvironment(
+        var registered = transitionViewRegistry?.registeredNames ?? []
+        registered.formUnion(adapter.transitionRegistry?.registeredNames ?? [])
+        return ClientCoreTransitionEnvironment(
             reduceMotion: reduceMotion,
             layoutDirectionIsRTL: layoutDirection == .rightToLeft,
             zoomSourceAvailable: true,
-            registeredCustomTransitions: [],
+            registeredCustomTransitions: registered,
             animationsDisabled: false
+        )
+    }
+
+    private var resolvedSequenceId: UInt64? {
+        adapter.resolvedTransition?.sequenceId
+    }
+
+    private func trackSequence<Content: View>(
+        _ content: Content
+    ) -> AnyView {
+        AnyView(
+            content.onChange(of: resolvedSequenceId) { newId in
+                guard let newId else {
+                    shouldAnimateState = false
+                    return
+                }
+                shouldAnimateState = adapter.transitionSequenceTracker
+                    .shouldAnimate(sequenceId: newId)
+            }
         )
     }
 
@@ -48,28 +70,21 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
         let resolved = adapter.resolvedNativeTransition(
             environment: transitionEnvironment
         )
-        let shouldAnimate: Bool
-        if let resolved {
-            _ = resolved
-            shouldAnimate = adapter.shouldAnimateResolvedTransition()
-        } else {
-            shouldAnimate = true
-        }
         if resolved?.requiresCustomContainer == true {
-            return AnyView(presentingModal(
+            return trackSequence(presentingModal(
                 ClientCoreNavigationTransitionContainer(
                     stack: adapter.navigationState.activeStack,
                     root: root,
                     destination: destination,
                     resolved: resolved,
-                    shouldAnimate: shouldAnimate,
+                    shouldAnimate: shouldAnimateState,
                     viewRegistry: transitionViewRegistry,
                     popAction: popOnce,
                     swipePopAction: popOnce
                 )
             ))
         }
-        return AnyView(presentingModal(
+        return trackSequence(presentingModal(
             NavigationStack(path: Binding<[Navigation.Route]>(get: {
                 adapter.path
             }, set: { newValue in
@@ -82,6 +97,11 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
                         }
                 } else {
                     EmptyView()
+                }
+            }
+            .transaction { transaction in
+                if resolved?.transition == .none {
+                    transaction.disablesAnimations = true
                 }
             }
         ))

@@ -1,28 +1,5 @@
 import SwiftUI
 
-/// View-level registry for custom SwiftUI transitions by name.
-/// Name-only registration in `ClientCoreTransitionRegistry` is
-/// unchanged; this registry additionally stores the `AnyTransition`
-/// used when a custom transition is rendered.
-public struct ClientCoreTransitionViewRegistry {
-    private var transitions: [String: AnyTransition] = [:]
-
-    public init() {}
-
-    public mutating func register(
-        _ name: String, transition: AnyTransition
-    ) {
-        transitions[name] = transition
-    }
-
-    public func transition(for name: String) -> AnyTransition? {
-        transitions[name]
-    }
-
-    public func isRegistered(_ name: String) -> Bool {
-        transitions[name] != nil
-    }
-}
 
 /// Pure helpers converting resolved transitions to SwiftUI values.
 /// Kept separate from rendering so they can be unit tested.
@@ -202,28 +179,44 @@ public struct ClientCoreNavigationTransitionContainer<
 
     public var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                if let top = stack.last {
-                    topView(for: top)
-                        .id(stack)
-                        .transition(transition)
-                        .animation(animation, value: stack)
-                        .transaction { transaction in
-                            if !shouldAnimate {
-                                transaction.disablesAnimations = true
-                            }
-                        }
-                        .offset(x: dragOffset)
-                        .gesture(
-                            dragGesture(in: geometry.size)
-                        )
-                } else {
-                    EmptyView()
-                }
+            VStack(spacing: 0) {
                 if stack.count > 1 {
-                    Button("Back") { popAction() }
-                        .padding()
+                    HStack {
+                        Button(action: popAction) {
+                            Label("Back", systemImage: "chevron.left")
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
                 }
+                ZStack(alignment: .topLeading) {
+                    if let top = stack.last {
+                        topView(for: top)
+                            .id(stack)
+                            .transition(transition)
+                            .animation(animation, value: stack)
+                            .transaction { transaction in
+                                if !shouldAnimate {
+                                    transaction.disablesAnimations = true
+                                }
+                            }
+                            .offset(x: dragOffset)
+                    } else {
+                        EmptyView()
+                    }
+                    if stack.count > 1 {
+                        Color.clear
+                            .frame(width: 24)
+                            .frame(
+                                maxWidth: .infinity,
+                                alignment: isRTL ? .trailing : .leading
+                            )
+                            .contentShape(Rectangle())
+                            .gesture(dragGesture(in: geometry.size))
+                    }
+                }
+                .frame(maxHeight: .infinity)
             }
         }
     }
