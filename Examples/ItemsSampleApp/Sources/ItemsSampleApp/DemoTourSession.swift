@@ -76,14 +76,17 @@ public final class DemoTourSession {
         guard let topSteps = root["steps"] as? [[String: Any]] else {
             throw DemoTourError.missingField("steps")
         }
-        var allSteps: [Step] = []
-        for (index, raw) in topSteps.enumerated() {
-            allSteps.append(try Self.parseStep(raw, index: index))
+        guard let lastEnd = parsedScenes.last?.endStep, lastEnd <= topSteps.count else {
+            throw DemoTourError.invalid("iOS scene range exceeds available steps")
         }
-        let iosSteps = allSteps.filter { step in parsedScenes.contains { $0.startStep <= step.index && step.index < $0.endStep } }
+        var iosSteps: [Step] = []
+        for (index, raw) in topSteps.enumerated() where parsedScenes.contains(where: { $0.startStep <= index && index < $0.endStep }) {
+            iosSteps.append(try Self.parseStep(raw, index: index))
+        }
         guard let lastEnd = parsedScenes.last?.endStep, iosSteps.count == lastEnd, iosSteps.map(\.index).sorted() == Array(0..<lastEnd) else {
             throw DemoTourError.invalid("iOS steps do not cover contiguous range 0..<\(lastEnd ?? -1)")
         }
+        iosSteps.sort { $0.index < $1.index }
         self.scenes = parsedScenes
         self.steps = iosSteps.sorted { $0.index < $1.index }
     }
@@ -104,14 +107,14 @@ public final class DemoTourSession {
     internal func performUIEvent(_ event: ItemsEvent) throws {
         if let failureMessage { throw DemoTourError.failure(failureMessage) }
         guard nextStepIndex < steps.count else {
-            recordFailure("No more steps")
+            throw recordFailure("No more steps")
         }
         let step = steps[nextStepIndex]
         guard case .event(let expectedEvent) = step.kind else {
-            recordFailure("Step \(step.index) is not an event step")
+            throw recordFailure("Step \(step.index) is not an event step")
         }
         guard DemoTourJSON.eventsEqual(expectedEvent, event) else {
-            recordFailure("Event mismatch at step \(step.index): expected \(expectedEvent), got \(event)")
+            throw recordFailure("Event mismatch at step \(step.index): expected \(expectedEvent), got \(event)")
         }
         try executeStep(step)
     }
@@ -119,10 +122,10 @@ public final class DemoTourSession {
     internal func performScriptedStep(expectedIndex: Int) throws {
         if let failureMessage { throw DemoTourError.failure(failureMessage) }
         guard expectedIndex == nextStepIndex else {
-            recordFailure("Scripted step \(expectedIndex) does not match next step \(nextStepIndex)")
+            throw recordFailure("Scripted step \(expectedIndex) does not match next step \(nextStepIndex)")
         }
         guard nextStepIndex < steps.count else {
-            recordFailure("No more steps")
+            throw recordFailure("No more steps")
         }
         let step = steps[nextStepIndex]
         switch step.kind {
@@ -133,12 +136,12 @@ public final class DemoTourSession {
             case .navigate(let action):
                 switch action {
                 case .push: break
-                default: recordFailure("Scripted step \(step.index) navigate action is not push")
+                default: throw recordFailure("Scripted step \(step.index) navigate action is not push")
                 }
             case .closeTab:
                 break
             default:
-                recordFailure("Scripted step \(step.index) is not allowed as scripted")
+                throw recordFailure("Scripted step \(step.index) is not allowed as scripted")
             }
         }
         try executeStep(step)
@@ -146,7 +149,7 @@ public final class DemoTourSession {
 
     private func executeStep(_ step: Step) throws {
         guard let controller else {
-            recordFailure("Controller is not attached")
+            throw recordFailure("Controller is not attached")
         }
         var thrownError: Error?
         var outcome: ItemsDispatchOutcome?
@@ -266,12 +269,12 @@ public final class DemoTourSession {
         return true
     }
 
-    private func recordFailure(_ message: String) throws -> Never {
+    private func recordFailure(_ message: String) -> DemoTourError {
         if failureMessage == nil {
             failureMessage = message
         }
         writeStatus()
-        throw DemoTourError.failure(failureMessage ?? message)
+        return DemoTourError.failure(failureMessage ?? message)
     }
 
     public func startControl(directory: URL) {

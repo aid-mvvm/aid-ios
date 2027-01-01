@@ -31,6 +31,7 @@ enum AdaptiveColor {
 
 @MainActor
 public struct ItemsListView: View {
+    @Environment(\.isClientCoreModal) private var isClientCoreModal
     @ObservedObject private var store: ClientCoreStore<ItemsAppBinding>
     @ObservedObject private var controller: ItemsSampleController
     private let scrollable: Bool
@@ -43,11 +44,35 @@ public struct ItemsListView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            modeSelector
-            Divider()
+            if controller.demoTour == nil, !isClientCoreModal {
+                modeSelector
+                Divider()
+            }
             content
         }
         .background(AdaptiveColor.background)
+        .toolbar {
+            if !isClientCoreModal, controller.demoTour != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        _ = try? controller.loadList()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Refresh items")
+                    .accessibilityIdentifier("demo.items.refresh")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        _ = try? controller.presentItemsSheet()
+                    } label: {
+                        Image(systemName: "square.on.square")
+                    }
+                    .accessibilityLabel("Open items overview")
+                    .accessibilityIdentifier("demo.modal.present")
+                }
+            }
+        }
     }
 
     private var modeSelector: some View {
@@ -89,57 +114,75 @@ public struct ItemsListView: View {
         case .idle, .loading:
             ProgressView("Loading items…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("demo.items.list")
         case .empty:
-            VStack(spacing: 12) {
+            VStack(spacing: 16) {
                 Image(systemName: "tray")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("No items")
                     .font(.title2.bold())
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("There are no items to show right now.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Reload") {
                     _ = try? controller.loadList()
                 }
+                .accessibilityIdentifier("demo.items.retry")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding()
+            .padding(24)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("demo.items.list")
         case .error(let message):
-            VStack(spacing: 12) {
+            VStack(spacing: 16) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("Unable to load items")
                     .font(.title2.bold())
                     .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Retry") {
                     _ = try? controller.loadList()
                 }
+                .accessibilityIdentifier("demo.items.retry")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding()
+            .padding(24)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("demo.items.list")
         case .loaded(let items):
             if scrollable {
                 ScrollView {
                     loadedItemsContent(items)
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("demo.items.list")
             } else {
                 loadedItemsContent(items)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("demo.items.list")
             }
         }
     }
 
     @ViewBuilder
     private func loadedItemsContent(_ items: [ItemSummary]) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 16) {
             ForEach(items, id: \.id) { item in
                 Button {
                     _ = try? controller.openItem(item.id)
@@ -149,22 +192,27 @@ public struct ItemsListView: View {
                             Text(item.title)
                                 .font(.headline)
                                 .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(item.subtitle)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
-                    .padding()
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(AdaptiveColor.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("demo.items.item.\(item.id)")
             }
         }
-        .padding()
+        .padding(16)
     }
 }

@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct IsClientCoreModalKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+public extension EnvironmentValues {
+    var isClientCoreModal: Bool {
+        get { self[IsClientCoreModalKey.self] }
+        set { self[IsClientCoreModalKey.self] = newValue }
+    }
+}
+
 @MainActor
 public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigation: ClientCoreNavigationState, Root: View, Destination: View>: View {
     @ObservedObject private var store: ClientCoreStore<StoreBinding>
@@ -71,8 +82,10 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
                 })) {
                     if let modalRoot = adapter.modalRoot(at: index) {
                         destination(modalRoot)
+                            .environment(\.isClientCoreModal, true)
                             .navigationDestination(for: Navigation.Route.self) { route in
                                 destination(route)
+                                    .environment(\.isClientCoreModal, true)
                             }
                     } else {
                         EmptyView()
