@@ -12,6 +12,12 @@ The package also provides `ClientCoreNavigationView` and `ClientCoreNavigationAd
 
 See [Examples/ItemsSampleApp/README.md](Examples/ItemsSampleApp/README.md) for the iOS 16+ SwiftUI sample app. Swift CI also runs `ItemsSampleAppTests` against the pinned aid-mvvm sample-client-core bindings.
 
+## Fixture conformance tests
+
+`Tests/SampleBindingsTests/ItemsFixtureConformanceTests.swift` replays every JSON fixture under `fixtures/items` (including `rejected_event_errors_sequence`) through the AIDIOS Swift wrapper (`ClientCoreStore` over a `ClientCoreBinding` wrapping the generated `ItemsApp`) and compares the result with the fixture. The fixtures are pinned to aid-mvvm commit `bc357d60a671a27897cec9cd2936caea41413cae`. The existing CI bindings checkout may still use an earlier commit.
+
+Replay approach: for each fixture, a fresh `ItemsApp` is created, the initial state and initial navigation are checked, then steps are replayed in order — `event` inputs via `dispatch`, `effect_result` inputs via `submitEffectResult`, `api_response` inputs via `submitApiResponse`, and `close_screen` inputs via `close`. After each step the test compares state, effects, navigation, `ignored`, `cancelled_effects` when present, `queued` when present, and errors (including rejected events, which must throw and leave state unchanged). The generated Swift types are not `Codable`, so they are converted to JSON-compatible values using the fixture field names and tagged-enum shapes before comparison. The first differing step fails the test and is reported by fixture name and step index (and step label); fixtures are read-only and are never rewritten.
+
 ## Development
 
 These commands require Xcode on macOS:
