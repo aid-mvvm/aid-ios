@@ -38,7 +38,16 @@ public final class ItemsSampleController: ObservableObject {
             store: store,
             navigation: { $0.navigation },
             popEvent: .navigate(action: .pop),
-            dismissModalEvent: .navigate(action: .dismissModal)
+            dismissModalEvent: .navigate(action: .dismissModal),
+            parentRoot: { navigation in
+                switch navigation.activeStack.first {
+                case .detail:
+                    return .list
+                default:
+                    return nil
+                }
+            },
+            parentRootEvent: .selectTab(tabId: TabId(value: "home"))
         )
         if let demoTourData {
             let session = try DemoTourSession(data: demoTourData)
@@ -88,6 +97,15 @@ public final class ItemsSampleController: ObservableObject {
         if let demoTour {
             _ = try? demoTour.performUIEvent(.back)
             return
+        }
+        if adapter.modals.isEmpty && adapter.navigationState.activeStack.count == 1 {
+            switch adapter.navigationState.activeStack.first {
+            case .detail:
+                _ = try? store.dispatch(.selectTab(tabId: TabId(value: "home")))
+                return
+            default:
+                break
+            }
         }
         _ = try? store.dispatch(.back)
     }

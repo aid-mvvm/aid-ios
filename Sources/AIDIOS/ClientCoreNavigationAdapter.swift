@@ -7,24 +7,35 @@ public final class ClientCoreNavigationAdapter<StoreBinding: ClientCoreBinding, 
     private let navigation: (StoreBinding.Snapshot.State) -> Navigation
     private let popEvent: StoreBinding.Event
     private let dismissModalEvent: StoreBinding.Event
+    private let parentRoot: ((Navigation) -> Navigation.Route?)?
+    private let parentRootEvent: StoreBinding.Event?
 
-    public init(store: ClientCoreStore<StoreBinding>, navigation: @escaping (StoreBinding.Snapshot.State) -> Navigation, popEvent: StoreBinding.Event, dismissModalEvent: StoreBinding.Event) {
+    public init(store: ClientCoreStore<StoreBinding>, navigation: @escaping (StoreBinding.Snapshot.State) -> Navigation, popEvent: StoreBinding.Event, dismissModalEvent: StoreBinding.Event, parentRoot: ((Navigation) -> Navigation.Route?)? = nil, parentRootEvent: StoreBinding.Event? = nil) {
         self.store = store
         self.navigation = navigation
         self.popEvent = popEvent
         self.dismissModalEvent = dismissModalEvent
+        self.parentRoot = parentRoot
+        self.parentRootEvent = parentRootEvent
     }
 
     public var navigationState: Navigation {
         navigation(store.state)
     }
 
+    private var displayedStack: [Navigation.Route] {
+        if let parentRoot = parentRoot, let parentRoute = parentRoot(navigationState), !navigationState.activeStack.isEmpty {
+            return [parentRoute] + navigationState.activeStack
+        }
+        return navigationState.activeStack
+    }
+
     public var rootRoute: Navigation.Route? {
-        NavigationPathDiff.root(of: navigationState.activeStack)
+        NavigationPathDiff.root(of: displayedStack)
     }
 
     public var path: [Navigation.Route] {
-        NavigationPathDiff.path(of: navigationState.activeStack)
+        NavigationPathDiff.path(of: displayedStack)
     }
 
     public var modals: [Navigation.Modal] {
@@ -37,6 +48,21 @@ public final class ClientCoreNavigationAdapter<StoreBinding: ClientCoreBinding, 
             return 0
         }
         for _ in 0..<popCount {
+            if let parentRoot = parentRoot {
+                let parentRoute = parentRoot(navigationState)
+                if parentRoute != nil && navigationState.activeStack.count == 1 {
+                    guard let parentRootEvent = parentRootEvent else {
+                        _ = try? store.dispatch(popEvent)
+                        break
+                    }
+                    do {
+                        try store.dispatch(parentRootEvent)
+                    } catch {
+                        break
+                    }
+                    continue
+                }
+            }
             _ = try? store.dispatch(popEvent)
         }
         return popCount
