@@ -5,6 +5,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import AIDIOS
 
+@MainActor
 final class NavigationTransitionScreenshotTests: XCTestCase {
     private func renderImage<Content: View>(
         _ content: Content, colorScheme: ColorScheme
@@ -55,10 +56,10 @@ final class NavigationTransitionScreenshotTests: XCTestCase {
         ClientCoreNavigationTransitionContainer<String, AnyView, AnyView>(
             stack: ["root", "detail"],
             root: { _ in
-                AnyView(placeholder(title: "Root", color: .blue))
+                AnyView(self.placeholder(title: "Root", color: .blue))
             },
             destination: { _ in
-                AnyView(placeholder(title: "Detail", color: .green))
+                AnyView(self.placeholder(title: "Detail", color: .green))
             },
             resolved: nil,
             shouldAnimate: false,

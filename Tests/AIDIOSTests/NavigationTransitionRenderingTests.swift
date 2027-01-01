@@ -97,11 +97,7 @@ final class NavigationTransitionRenderingTests: XCTestCase {
     }
 
     func testCustomTransitionFallsBackWhenUnregistered() {
-        let native = ClientCoreNativeTransition.custom(
-            name: "missing",
-            fallback: .fade(timing: .platformDefault),
-            timing: .platformDefault
-        )
+        let native = ClientCoreNativeTransition.custom(name: "missing")
         let transition = ClientCoreTransitionAnimationConverter.transition(
             for: native,
             direction: .forward,

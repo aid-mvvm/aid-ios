@@ -103,6 +103,8 @@ final class NavigationTransitionFixtureTests: XCTestCase {
             return
         }
         switch resolved.transition {
+        case .none:
+            XCTAssertEqual(mapped.transition, .none, "\(id): none stays none")
         case .platformDefault:
             switch resolved.kind {
             case .push, .pop, .popToRoot, .popToDepth:
