@@ -40,7 +40,7 @@ def _is_relative_to(path: Path, parent: Path) -> bool:
             return False
 
 
-def _run_checked(command: list[str], cwd: Optional[Path] = None, env: Optional[dict[str, str]] = None) -> subprocess.CompletedProcess[str]:
+def _run_checked(command: list[str], cwd: Optional[Path] = None, env: Optional[dict[str, str]] = None, log_path: Optional[Path] = None) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
             command,
@@ -53,11 +53,23 @@ def _run_checked(command: list[str], cwd: Optional[Path] = None, env: Optional[d
     except FileNotFoundError as exc:
         raise CaptureError(f"required command not found: {command[0]}") from exc
     except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or "").strip() or (exc.stdout or "").strip()
+        if log_path is not None:
+            try:
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(f"{exc.stdout or ''}{exc.stderr or ''}", encoding="utf-8")
+            except OSError:
+                pass
+        details = [part.strip() for part in (exc.stdout or "", exc.stderr or "") if part.strip()]
         message = f"command failed: {' '.join(command)}"
-        if detail:
-            message = f"{message}: {detail}"
+        if details:
+            message = f"{message}: {'\n'.join(details)}"
         raise CaptureError(message) from exc
+    if log_path is not None:
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_path.write_text(f"{result.stdout or ''}{result.stderr or ''}", encoding="utf-8")
+        except OSError:
+            pass
     return result
 
 
@@ -402,7 +414,7 @@ def _run_capture(args: argparse.Namespace) -> int:
         _run_checked(["xcrun", "simctl", "bootstatus", simulator_udid, "-b"])
 
         derived_data = work_dir / "DerivedData"
-        destination = f"platform=iOS Simulator,id={simulator_udid}"
+        destination = f"platform=iOS Simulator,id={simulator_udid},arch={arch}"
         _run_checked(
             [
                 "xcodebuild",
@@ -421,6 +433,7 @@ def _run_capture(args: argparse.Namespace) -> int:
                 "ONLY_ACTIVE_ARCH=YES",
             ],
             cwd=repo_root,
+            log_path=diagnostics_dir / "build.log",
         )
 
         tour_path = repo_root / "fixtures" / "demo" / "demo_tour.json"
@@ -644,6 +657,9 @@ def _run_capture(args: argparse.Namespace) -> int:
                 except OSError:
                     lines = []
                 for line in lines[-20:]:
+                    print(line, file=sys.stderr)
+                error_markers = ("error:", "failed", "XCTAssert", "TourError")
+                for line in [line for line in lines if any(marker in line for marker in error_markers)][:60]:
                     print(line, file=sys.stderr)
                 raise CaptureError(f"UI test failed for mode {mode} (exit code {process.returncode})")
 

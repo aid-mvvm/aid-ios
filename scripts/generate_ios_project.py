@@ -105,7 +105,7 @@ def _common_settings(debug: bool) -> dict[str, Any]:
         "IPHONEOS_DEPLOYMENT_TARGET": "16.0",
         "TARGETED_DEVICE_FAMILY": 1,
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
-        "SWIFT_VERSION": "6.0",
+        "SWIFT_VERSION": "5.0",
         "CODE_SIGNING_ALLOWED": "NO",
         "CODE_SIGNING_REQUIRED": "NO",
         "CODE_SIGNING_IDENTITY": "",
@@ -119,6 +119,7 @@ def _common_settings(debug: bool) -> dict[str, Any]:
 def _app_settings(debug: bool, info_plist_path: Path) -> dict[str, Any]:
     settings = _common_settings(debug)
     settings["PRODUCT_NAME"] = "$(TARGET_NAME)"
+    settings["PRODUCT_MODULE_NAME"] = "ItemsSampleIOSApp"
     settings["PRODUCT_BUNDLE_IDENTIFIER"] = "com.aidmvvm.items-sample"
     settings["INFOPLIST_FILE"] = str(info_plist_path)
     settings["GENERATE_INFOPLIST_FILE"] = "NO"

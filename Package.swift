@@ -40,7 +40,7 @@ if FileManager.default.fileExists(atPath: sampleBindingsFile) {
             dependencies: ["CSampleClientCoreFFI"],
             path: ".generated/sample-bindings/SampleClientCoreBindings",
             swiftSettings: [.swiftLanguageMode(.v5)],
-            linkerSettings: useIOSSimulator ? [.unsafeFlags([iosSimulatorLibPath]), .linkedLibrary("c"), .linkedLibrary("resolv")] : [.unsafeFlags(["-L", libDir, "-lsample_client_core", "-Xlinker", "-rpath", "-Xlinker", libDir])]
+            linkerSettings: useIOSSimulator ? [.unsafeFlags([iosSimulatorLibPath]), .linkedLibrary("c"), .linkedLibrary("resolv"), .linkedLibrary("iconv"), .linkedFramework("Security"), .linkedFramework("CoreFoundation"), .linkedFramework("SystemConfiguration")] : [.unsafeFlags(["-L", libDir, "-lsample_client_core", "-Xlinker", "-rpath", "-Xlinker", libDir])]
         ),
         .testTarget(
             name: "SampleBindingsTests",
