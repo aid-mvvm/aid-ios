@@ -234,15 +234,14 @@ public final class ClientCoreTransitionDiagnostics {
         lastDisplayLinkTimestamp = nil
     }
 
-    internal func handleDisplayLink(_ link: CADisplayLink) {
+    internal func handleDisplayLink(timestamp: Double, targetTimestamp: Double) {
         guard isEnabled, isMeasuring else { return }
         if !hasExplicitRefreshRate {
-            let duration = link.targetTimestamp - link.timestamp
+            let duration = targetTimestamp - timestamp
             if duration > 0 {
                 currentRefreshRate = Double(round(1.0 / duration))
             }
         }
-        let timestamp = link.timestamp
         if let previous = lastDisplayLinkTimestamp {
             recordFrameInterval(seconds: timestamp - previous)
         }
@@ -260,8 +259,10 @@ private final class DisplayLinkTarget: NSObject {
 
     @objc func displayLinkDidFire(_ link: CADisplayLink) {
         guard let diagnostics else { return }
+        let timestamp: Double = link.timestamp
+        let targetTimestamp: Double = link.targetTimestamp
         Task { @MainActor in
-            diagnostics.handleDisplayLink(link)
+            diagnostics.handleDisplayLink(timestamp: timestamp, targetTimestamp: targetTimestamp)
         }
     }
 }
