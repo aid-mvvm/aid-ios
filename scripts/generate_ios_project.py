@@ -15,7 +15,7 @@ SCHEME_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
     <BuildActionEntries>
       <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
-        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="APP_TARGET_ID" BuildableName="ItemsSampleApp.app" BlueprintName="ItemsSampleApp" ReferencedContainer="container:ItemsSampleApp.xcodeproj"/>
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="APP_TARGET_ID" BuildableName="ItemsSampleApp.app" BlueprintName="ItemsSampleIOSHost" ReferencedContainer="container:ItemsSampleApp.xcodeproj"/>
       </BuildActionEntry>
     </BuildActionEntries>
   </BuildAction>
@@ -26,12 +26,12 @@ SCHEME_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
       </TestableReference>
     </Testables>
     <MacroExpansion>
-      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="APP_TARGET_ID" BuildableName="ItemsSampleApp.app" BlueprintName="ItemsSampleApp" ReferencedContainer="container:ItemsSampleApp.xcodeproj"/>
+      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="APP_TARGET_ID" BuildableName="ItemsSampleApp.app" BlueprintName="ItemsSampleIOSHost" ReferencedContainer="container:ItemsSampleApp.xcodeproj"/>
     </MacroExpansion>
   </TestAction>
   <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.PosixSpawn" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
     <BuildableProductRunnable runnableDebuggingMode="0">
-      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="APP_TARGET_ID" BuildableName="ItemsSampleApp.app" BlueprintName="ItemsSampleApp" ReferencedContainer="container:ItemsSampleApp.xcodeproj"/>
+      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="APP_TARGET_ID" BuildableName="ItemsSampleApp.app" BlueprintName="ItemsSampleIOSHost" ReferencedContainer="container:ItemsSampleApp.xcodeproj"/>
     </BuildableProductRunnable>
   </LaunchAction>
 </Scheme>
@@ -118,7 +118,9 @@ def _common_settings(debug: bool) -> dict[str, Any]:
 
 def _app_settings(debug: bool, info_plist_path: Path) -> dict[str, Any]:
     settings = _common_settings(debug)
-    settings["PRODUCT_NAME"] = "$(TARGET_NAME)"
+    settings["PRODUCT_NAME"] = "ItemsSampleApp"
+    settings["WRAPPER_EXTENSION"] = "app"
+    settings["MACH_O_TYPE"] = "executable"
     settings["PRODUCT_MODULE_NAME"] = "ItemsSampleIOSApp"
     settings["PRODUCT_BUNDLE_IDENTIFIER"] = "com.aidmvvm.items-sample"
     settings["INFOPLIST_FILE"] = str(info_plist_path)
@@ -131,7 +133,7 @@ def _uitests_settings(debug: bool) -> dict[str, Any]:
     settings["PRODUCT_NAME"] = "$(TARGET_NAME)"
     settings["PRODUCT_BUNDLE_IDENTIFIER"] = "com.aidmvvm.items-sample.uitests"
     settings["GENERATE_INFOPLIST_FILE"] = "YES"
-    settings["TEST_TARGET_NAME"] = "ItemsSampleApp"
+    settings["TEST_TARGET_NAME"] = "ItemsSampleIOSHost"
     return settings
 
 
@@ -298,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     objects[product_ref_group_id] = {
         "isa": "PBXGroup",
         "children": [app_product_ref_id, uitests_product_ref_id],
+        "name": "Products",
         "sourceTree": "<group>",
     }
 
@@ -319,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         "containerPortal": project_id,
         "proxyType": 1,
         "remoteGlobalIDString": app_target_id,
-        "remoteInfo": "ItemsSampleApp",
+        "remoteInfo": "ItemsSampleIOSHost",
     }
     objects[target_dep_id] = {"isa": "PBXTargetDependency", "target": app_target_id, "targetProxy": proxy_id}
 
@@ -329,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
         "buildPhases": [app_sources_id, app_frameworks_id, app_resources_id],
         "buildRules": (),
         "dependencies": (),
-        "name": "ItemsSampleApp",
+        "name": "ItemsSampleIOSHost",
         "packageProductDependencies": [package_product_dep_id],
         "productName": "ItemsSampleApp",
         "productReference": app_product_ref_id,
