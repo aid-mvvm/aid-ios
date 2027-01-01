@@ -1,0 +1,408 @@
+// Demo tour session driving the sample app through fixture steps.
+import Foundation
+import SampleClientCoreBindings
+
+@MainActor
+public final class DemoTourSession {
+    internal enum StepKind {
+        case event(ItemsEvent)
+        case apiResponse(effectId: EffectId, response: ApiResponse)
+        case effectResult(effectId: EffectId, event: ItemsEvent)
+    }
+
+    internal struct Scene {
+        var id: String
+        var startStep: Int
+        var endStep: Int
+    }
+
+    internal struct Step {
+        var index: Int
+        var kind: StepKind
+        var expected: [String: Any]
+    }
+
+    internal weak var controller: ItemsSampleController?
+    private var steps: [Step] = []
+    private var scenes: [Scene] = []
+    private var nextStepIndex: Int = 0
+    private var completedSceneIds: [String] = []
+    private var failureMessage: String?
+    private var controlDirectory: URL?
+    private var controlTask: Task<Void, Never>?
+    private var ack: Int = 0
+    private var isControlRunning: Bool = false
+
+    internal init(data: Data) throws {
+        let object = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        guard let root = object as? [String: Any] else {
+            throw DemoTourError.invalid("Fixture root must be an object")
+        }
+        guard let schemaVersion = root["schema_version"] as? NSNumber, schemaVersion.intValue == 1 else {
+            throw DemoTourError.invalid("schema_version must be 1")
+        }
+        guard let tourVersion = root["tour_version"] as? NSNumber, tourVersion.intValue == 1 else {
+            throw DemoTourError.invalid("tour_version must be 1")
+        }
+        var parsedScenes: [Scene] = []
+        var parsedSteps: [Step] = []
+        var seenNonIOS = false
+        if let sceneArray = root["scenes"] as? [[String: Any]] {
+            for sceneDict in sceneArray {
+                let platforms = (sceneDict["platforms"] as? [String]) ?? ["ios"]
+                let isIOS = platforms.contains("ios")
+                if !isIOS {
+                    seenNonIOS = true
+                } else if seenNonIOS {
+                    throw DemoTourError.invalid("iOS scene appears after a non-iOS scene")
+                }
+                guard isIOS else { continue }
+                let id = (sceneDict["id"] as? String) ?? (sceneDict["name"] as? String) ?? ""
+                let start = (sceneDict["start_step"] as? NSNumber)?.intValue ?? (sceneDict["startStep"] as? NSNumber)?.intValue ?? parsedSteps.count
+                let end = (sceneDict["end_step"] as? NSNumber)?.intValue ?? (sceneDict["endStep"] as? NSNumber)?.intValue ?? start
+                parsedScenes.append(Scene(id: id, startStep: start, endStep: end))
+                if let sceneSteps = sceneDict["steps"] as? [Any] {
+                    for (offset, raw) in sceneSteps.enumerated() {
+                        parsedSteps.append(try Self.parseStep(raw, index: start + offset))
+                    }
+                }
+            }
+        }
+        if parsedScenes.isEmpty {
+            throw DemoTourError.invalid("No iOS scenes")
+        }
+        if parsedSteps.isEmpty, let topSteps = root["steps"] as? [Any] {
+            for (index, raw) in topSteps.enumerated() {
+                parsedSteps.append(try Self.parseStep(raw, index: index))
+            }
+        }
+        if parsedSteps.isEmpty {
+            throw DemoTourError.invalid("No steps")
+        }
+        self.scenes = parsedScenes
+        self.steps = parsedSteps.sorted { $0.index < $1.index }
+    }
+
+    public static func config(from data: Data) throws -> SampleConfig {
+        let object = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        guard let root = object as? [String: Any], let configDict = root["config"] as? [String: Any] else {
+            throw DemoTourError.missingField("config")
+        }
+        guard let apiBaseUrl = configDict["api_base_url"] as? String,
+              let environment = configDict["environment"] as? String,
+              let maxItems = configDict["max_items"] as? NSNumber else {
+            throw DemoTourError.invalid("Invalid config")
+        }
+        return SampleConfig(apiBaseUrl: apiBaseUrl, environment: environment, maxItems: UInt32(maxItems.intValue))
+    }
+
+    internal func performUIEvent(_ event: ItemsEvent) throws {
+        if let failureMessage { throw DemoTourError.failure(failureMessage) }
+        guard nextStepIndex < steps.count else {
+            recordFailure("No more steps")
+        }
+        let step = steps[nextStepIndex]
+        guard case .event(let expectedEvent) = step.kind else {
+            recordFailure("Step \(step.index) is not an event step")
+        }
+        guard DemoTourJSON.eventsEqual(expectedEvent, event) else {
+            recordFailure("Event mismatch at step \(step.index): expected \(expectedEvent), got \(event)")
+        }
+        try executeStep(step)
+    }
+
+    internal func performScriptedStep(expectedIndex: Int) throws {
+        if let failureMessage { throw DemoTourError.failure(failureMessage) }
+        guard expectedIndex == nextStepIndex else {
+            recordFailure("Scripted step \(expectedIndex) does not match next step \(nextStepIndex)")
+        }
+        guard nextStepIndex < steps.count else {
+            recordFailure("No more steps")
+        }
+        let step = steps[nextStepIndex]
+        switch step.kind {
+        case .apiResponse, .effectResult:
+            break
+        case .event(let event):
+            switch event {
+            case .navigate(let action):
+                switch action {
+                case .push: break
+                default: recordFailure("Scripted step \(step.index) navigate action is not push")
+                }
+            case .closeTab:
+                break
+            default:
+                recordFailure("Scripted step \(step.index) is not allowed as scripted")
+            }
+        }
+        try executeStep(step)
+    }
+
+    private func executeStep(_ step: Step) throws {
+        guard let controller else {
+            recordFailure("Controller is not attached")
+        }
+        var thrownError: Error?
+        var outcome: ItemsDispatchOutcome?
+        switch step.kind {
+        case .event(let event):
+            do {
+                outcome = try controller.store.dispatch(event)
+            } catch {
+                thrownError = error
+            }
+        case .apiResponse(let effectId, let response):
+            do {
+                outcome = try controller.binding.submitApiResponse(effectId: effectId, response: response)
+                controller.store.refreshSnapshot()
+            } catch {
+                thrownError = error
+            }
+        case .effectResult(let effectId, let event):
+            do {
+                outcome = try controller.binding.submitEffectResult(effectId: effectId, event: event)
+                controller.store.refreshSnapshot()
+            } catch {
+                thrownError = error
+            }
+        }
+        if let outcome {
+            controller.store.refreshSnapshot()
+        }
+        do {
+            try verify(step: step, outcome: outcome, thrownError: thrownError)
+        } catch {
+            if failureMessage == nil {
+                recordFailure(error.localizedDescription)
+            }
+            throw error
+        }
+        nextStepIndex += 1
+        for scene in scenes where scene.endStep == nextStepIndex && !completedSceneIds.contains(scene.id) {
+            completedSceneIds.append(scene.id)
+        }
+        writeStatus()
+    }
+
+    private func verify(step: Step, outcome: ItemsDispatchOutcome?, thrownError: Error?) throws {
+        let expected = step.expected
+        let expectedError = expected["error"]
+        if let expectedError {
+            guard let thrownError else {
+                throw DemoTourError.failure("Step \(step.index) expected an error but none was thrown")
+            }
+            guard isExpectedError(expectedError, thrownError) else {
+                throw DemoTourError.failure("Step \(step.index) error mismatch: \(thrownError)")
+            }
+        } else if let thrownError {
+            throw DemoTourError.failure("Step \(step.index) threw unexpected error: \(thrownError)")
+        }
+        guard let controller else {
+            throw DemoTourError.failure("Controller is not attached")
+        }
+        let snapshot = controller.binding.snapshot()
+        if let expectedState = expected["state"] {
+            guard DemoTourJSON.jsonEqual(DemoTourJSON.stateJSON(snapshot.state), expectedState) else {
+                throw DemoTourError.failure("Step \(step.index) state mismatch")
+            }
+        }
+        if let expectedNavigation = expected["navigation"] {
+            guard DemoTourJSON.jsonEqual(DemoTourJSON.navigationJSON(snapshot.state.navigation), expectedNavigation) else {
+                throw DemoTourError.failure("Step \(step.index) navigation mismatch")
+            }
+        }
+        if let outcome {
+            if let expectedEffects = expected["effects"] {
+                guard DemoTourJSON.jsonEqual(outcome.effects.map { DemoTourJSON.effectJSON($0) }, expectedEffects) else {
+                    throw DemoTourError.failure("Step \(step.index) effects mismatch")
+                }
+            }
+            if let expectedCancelled = expected["cancelled_effects"] {
+                guard DemoTourJSON.jsonEqual(outcome.cancelledEffects.map { DemoTourJSON.cancelledEffectJSON($0) }, expectedCancelled) else {
+                    throw DemoTourError.failure("Step \(step.index) cancelled_effects mismatch")
+                }
+            }
+            if let expectedIgnored = expected["ignored"] as? Bool {
+                guard outcome.ignored == expectedIgnored else {
+                    throw DemoTourError.failure("Step \(step.index) ignored mismatch")
+                }
+            }
+            if let expectedQueued = expected["queued"] as? Bool {
+                guard outcome.queued == expectedQueued else {
+                    throw DemoTourError.failure("Step \(step.index) queued mismatch")
+                }
+            }
+        } else if expectedError != nil {
+            if let expectedEffects = expected["effects"], !(expectedEffects is [Any] && (expectedEffects as! [Any]).isEmpty) {
+                throw DemoTourError.failure("Step \(step.index) expected effects on error step")
+            }
+        }
+    }
+
+    private func isExpectedError(_ expected: Any, _ error: Error) -> Bool {
+        guard let dict = expected as? [String: Any] else { return false }
+        let description = String(describing: error)
+        let isCannotPopRoot = description.contains("cannotPopRoot") || description.contains("CannotPopRoot") || description.contains("cannot_pop_root") || description.contains("cannot pop root")
+        if isCannotPopRoot {
+            return Self.containsCannotPopRoot(dict)
+        }
+        return false
+    }
+
+    private static func containsCannotPopRoot(_ value: Any) -> Bool {
+        if let string = value as? String {
+            return string.contains("cannotPopRoot") || string.contains("CannotPopRoot") || string.contains("cannot_pop_root")
+        }
+        if let dict = value as? [String: Any] {
+            return dict.values.contains { containsCannotPopRoot($0) }
+        }
+        if let array = value as? [Any] {
+            return array.contains { containsCannotPopRoot($0) }
+        }
+        return false
+    }
+
+    private func recordFailure(_ message: String) -> Never {
+        if failureMessage == nil {
+            failureMessage = message
+        }
+        writeStatus()
+        throw DemoTourError.failure(failureMessage ?? message)
+    }
+
+    public func startControl(directory: URL) {
+        controlDirectory = directory
+        ack = 0
+        isControlRunning = true
+        writeStatus()
+        controlTask?.cancel()
+        controlTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isControlRunning else { return }
+                await self.pollControl()
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+    }
+
+    public func stopControl() {
+        isControlRunning = false
+        controlTask?.cancel()
+        controlTask = nil
+    }
+
+    private func pollControl() {
+        guard let directory = controlDirectory else { return }
+        let commandURL = directory.appendingPathComponent("command.json")
+        guard FileManager.default.fileExists(atPath: commandURL.path) else { return }
+        guard let data = try? Data(contentsOf: commandURL) else { return }
+        try? FileManager.default.removeItem(at: commandURL)
+        guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              let dict = object as? [String: Any],
+              let id = (dict["id"] as? NSNumber)?.intValue,
+              let action = dict["action"] as? String else {
+            ack = (dict?["id"] as? NSNumber)?.intValue ?? ack
+            if failureMessage == nil {
+                failureMessage = "Malformed command"
+            }
+            writeStatus()
+            return
+        }
+        ack = id
+        if action == "scripted" {
+            guard let step = (dict["step"] as? NSNumber)?.intValue else {
+                if failureMessage == nil { failureMessage = "Scripted command missing step" }
+                writeStatus()
+                return
+            }
+            do {
+                try performScriptedStep(expectedIndex: step)
+            } catch {
+                if failureMessage == nil {
+                    failureMessage = error.localizedDescription
+                }
+                writeStatus()
+            }
+        } else {
+            if failureMessage == nil {
+                failureMessage = "Unknown action: \(action)"
+            }
+            writeStatus()
+        }
+    }
+
+    private func writeStatus() {
+        guard let directory = controlDirectory else { return }
+        let status: [String: Any] = [
+            "next_step": nextStepIndex,
+            "completed_scenes": completedSceneIds,
+            "error": failureMessage as Any? ?? NSNull(),
+            "ack": ack,
+            "finished": nextStepIndex >= steps.count
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys]) else { return }
+        try? data.write(to: directory.appendingPathComponent("status.json"), options: [.atomic])
+    }
+
+    private static func parseStep(_ raw: Any, index: Int) throws -> Step {
+        guard let dict = raw as? [String: Any] else {
+            throw DemoTourError.invalid("Step must be an object")
+        }
+        let stepIndex = (dict["index"] as? NSNumber)?.intValue ?? index
+        let expected: [String: Any]
+        if let nested = dict["expected"] as? [String: Any] {
+            expected = nested
+        } else {
+            var filtered = dict
+            filtered.removeValue(forKey: "kind")
+            filtered.removeValue(forKey: "index")
+            filtered.removeValue(forKey: "event")
+            filtered.removeValue(forKey: "effect_id")
+            filtered.removeValue(forKey: "response")
+            filtered.removeValue(forKey: "status")
+            filtered.removeValue(forKey: "body")
+            filtered.removeValue(forKey: "headers")
+            expected = filtered
+        }
+        let kindString = (dict["kind"] as? String) ?? (dict["step_kind"] as? String) ?? ""
+        switch kindString {
+        case "event":
+            guard let eventValue = dict["event"] else { throw DemoTourError.missingField("event") }
+            return Step(index: stepIndex, kind: .event(try DemoTourJSON.parseEvent(eventValue)), expected: expected)
+        case "api_response":
+            let effectId = try DemoTourJSON.parseEffectId(dict["effect_id"] ?? dict["effectId"])
+            let responseDict = dict["response"] as? [String: Any] ?? dict
+            let status = (responseDict["status"] as? NSNumber)?.intValue ?? 200
+            let headers: [Header] = ((responseDict["headers"] as? [[String: Any]]) ?? []).compactMap { headerDict in
+                guard let name = headerDict["name"] as? String, let value = headerDict["value"] as? String else { return nil }
+                return Header(name: name, value: value)
+            }
+            let body = try parseBody(responseDict["body"])
+            return Step(index: stepIndex, kind: .apiResponse(effectId: effectId, response: ApiResponse(effectId: effectId, status: UInt16(status), headers: headers, body: body)), expected: expected)
+        case "effect_result":
+            let effectId = try DemoTourJSON.parseEffectId(dict["effect_id"] ?? dict["effectId"])
+            guard let eventValue = dict["event"] else { throw DemoTourError.missingField("event") }
+            return Step(index: stepIndex, kind: .effectResult(effectId: effectId, event: try DemoTourJSON.parseEvent(eventValue)), expected: expected)
+        default:
+            if let eventValue = dict["event"] {
+                return Step(index: stepIndex, kind: .event(try DemoTourJSON.parseEvent(eventValue)), expected: expected)
+            }
+            throw DemoTourError.unknownKind(kindString)
+        }
+    }
+
+    private static func parseBody(_ value: Any?) throws -> Data {
+        guard let value else { return Data() }
+        if let bytes = value as? [NSNumber] {
+            return Data(bytes.map { UInt8($0.intValue) })
+        }
+        if let string = value as? String {
+            return Data(string.utf8)
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
+            return data
+        }
+        return Data()
+    }
+}
