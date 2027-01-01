@@ -72,6 +72,11 @@ jobs:
       - name: Generate sample Swift bindings
         run: bash scripts/generate-sample-bindings.sh --aid-mvvm-dir .generated/aid-mvvm
 
+      - name: Generate iOS sample Xcode project
+        run: |
+          python3 scripts/generate_ios_project.py
+          plutil -lint .generated/ios/ItemsSampleApp.xcodeproj/project.pbxproj
+
       - name: Run sample integration tests
         run: swift test --filter SampleBindingsTests
 
@@ -87,3 +92,19 @@ jobs:
           path: ${{ runner.temp }}/screenshots/*.png
           retention-days: 7
           if-no-files-found: error
+
+  demo-capture-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run demo capture checks
+        run: |
+          python3 -m unittest discover -s scripts/tests -p '*_test.py' -v
+          python3 -m py_compile scripts/capture_ios_demo.py scripts/generate_ios_project.py scripts/ios_demo_media.py scripts/validate_demo_media.py
+          bash -n scripts/capture-ios-demo.sh
+          bash scripts/capture-ios-demo.sh --help
