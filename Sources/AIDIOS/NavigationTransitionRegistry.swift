@@ -1,3 +1,27 @@
+/// View-level registry for custom SwiftUI transitions by name.
+/// Name-only registration in `ClientCoreTransitionRegistry` is
+/// unchanged; this registry additionally stores the `AnyTransition`
+/// used when a custom transition is rendered.
+public struct ClientCoreTransitionViewRegistry {
+    private var transitions: [String: AnyTransition] = [:]
+
+    public init() {}
+
+    public mutating func register(
+        _ name: String, transition: AnyTransition
+    ) {
+        transitions[name] = transition
+    }
+
+    public func transition(for name: String) -> AnyTransition? {
+        transitions[name]
+    }
+
+    public func isRegistered(_ name: String) -> Bool {
+        transitions[name] != nil
+    }
+}
+
 /// Registration of custom transition names. Rendering is supplied later
 /// by the view through SwiftUI transitions; this only tracks names.
 public struct ClientCoreTransitionRegistry: Sendable, Equatable {

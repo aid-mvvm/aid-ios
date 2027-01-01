@@ -6,16 +6,70 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
     private let adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>
     private let root: (Navigation.Route) -> Root
     private let destination: (Navigation.Route) -> Destination
+    private let transitionViewRegistry: ClientCoreTransitionViewRegistry?
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
 
     public init(store: ClientCoreStore<StoreBinding>, adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>, root: @escaping (Navigation.Route) -> Root, destination: @escaping (Navigation.Route) -> Destination) {
         self.store = store
         self.adapter = adapter
         self.root = root
         self.destination = destination
+        self.transitionViewRegistry = nil
+    }
+
+    public init(
+        store: ClientCoreStore<StoreBinding>,
+        adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>,
+        root: @escaping (Navigation.Route) -> Root,
+        destination: @escaping (Navigation.Route) -> Destination,
+        transitionViewRegistry: ClientCoreTransitionViewRegistry?
+    ) {
+        self.store = store
+        self.adapter = adapter
+        self.root = root
+        self.destination = destination
+        self.transitionViewRegistry = transitionViewRegistry
+    }
+
+    private var transitionEnvironment: ClientCoreTransitionEnvironment {
+        ClientCoreTransitionEnvironment(
+            reduceMotion: reduceMotion,
+            layoutDirectionIsRTL: layoutDirection == .rightToLeft,
+            zoomSourceAvailable: true,
+            registeredCustomTransitions: [],
+            animationsDisabled: false
+        )
     }
 
     public var body: some View {
-        presentingModal(
+        let resolved = adapter.resolvedNativeTransition(
+            environment: transitionEnvironment
+        )
+        let shouldAnimate: Bool
+        if let resolved {
+            _ = resolved
+            shouldAnimate = adapter.shouldAnimateResolvedTransition()
+        } else {
+            shouldAnimate = true
+        }
+        if resolved?.requiresCustomContainer == true {
+            return AnyView(presentingModal(
+                ClientCoreNavigationTransitionContainer(
+                    stack: adapter.navigationState.activeStack,
+                    root: root,
+                    destination: destination,
+                    resolved: resolved,
+                    shouldAnimate: shouldAnimate,
+                    viewRegistry: transitionViewRegistry,
+                    popAction: popOnce,
+                    swipePopAction: popOnce
+                )
+            ))
+        }
+        return AnyView(presentingModal(
             NavigationStack(path: Binding<[Navigation.Route]>(get: {
                 adapter.path
             }, set: { newValue in
@@ -30,7 +84,12 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
                     EmptyView()
                 }
             }
-        )
+        ))
+    }
+
+    private func popOnce() {
+        let updatedPath = Array(adapter.path.dropLast())
+        adapter.applyPathChange(updatedPath)
     }
 
     private func presentingModal<Content: View>(_ content: Content, at index: Int = 0) -> AnyView {
