@@ -265,7 +265,8 @@ final class ItemsFixtureConformanceTests: XCTestCase {
             return (actual as? String) == (expected as? String)
                 ? nil : "\(path): expected \(expected), got \(actual)"
         }
-        return actual == expected ? nil : "\(path): expected \(expected), got \(actual)"
+        return String(describing: actual) == String(describing: expected)
+            ? nil : "\(path): expected \(expected), got \(actual)"
     }
 
     // MARK: - Parsing fixture events
