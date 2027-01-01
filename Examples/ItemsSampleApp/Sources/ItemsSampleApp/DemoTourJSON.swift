@@ -2,7 +2,7 @@
 import Foundation
 import SampleClientCoreBindings
 
-internal enum DemoTourError: Error, CustomStringConvertible {
+internal enum DemoTourError: Error, CustomStringConvertible, LocalizedError {
     case invalid(String)
     case unknownKind(String)
     case missingField(String)
@@ -16,6 +16,8 @@ internal enum DemoTourError: Error, CustomStringConvertible {
         case .failure(let message): return message
         }
     }
+
+    var errorDescription: String? { description }
 }
 
 internal enum DemoTourJSON {
@@ -160,7 +162,7 @@ internal enum DemoTourJSON {
         return lhs == rhs
     }
 
-    static func stateJSON(_ state: ItemsState) -> Any {
+    static func stateJSON(_ state: ItemsState) -> [String: Any] {
         return [
             "list": listJSON(state.list),
             "detail": detailJSON(state.detail),
@@ -171,81 +173,81 @@ internal enum DemoTourJSON {
         ]
     }
 
-    static func listJSON(_ status: ItemsListStatus) -> Any {
+    static func listJSON(_ status: ItemsListStatus) -> [String: Any] {
         switch status {
         case .idle: return ["kind": "idle"]
         case .loading: return ["kind": "loading"]
         case .empty: return ["kind": "empty"]
         case .loaded(let items):
-            return ["kind": "loaded", "items": items.map { ["id": $0.id, "title": $0.title, "subtitle": $0.subtitle] }]
+            return ["kind": "loaded", "items": items.map { item -> [String: Any] in ["id": item.id, "title": item.title, "subtitle": item.subtitle] }]
         case .error(let message): return ["kind": "error", "message": message]
         }
     }
 
-    static func detailJSON(_ status: ItemDetailStatus) -> Any {
+    static func detailJSON(_ status: ItemDetailStatus) -> [String: Any] {
         switch status {
         case .idle: return ["kind": "idle"]
         case .loading(let itemId): return ["kind": "loading", "item_id": itemId]
         case .loaded(let item):
-            return ["kind": "loaded", "item": ["id": item.id, "title": item.title, "subtitle": item.subtitle, "body": item.body]]
+            return ["kind": "loaded", "item": ["id": item.id, "title": item.title, "subtitle": item.subtitle, "body": item.body] as [String: Any]]
         case .error(let itemId, let message): return ["kind": "error", "item_id": itemId, "message": message]
         }
     }
 
-    static func navigationJSON(_ navigation: ItemsNavigationState) -> Any {
+    static func navigationJSON(_ navigation: ItemsNavigationState) -> [String: Any] {
         return [
             "active_tab": optionalTabIdJSON(navigation.activeTab),
             "active_stack": navigation.activeStack.map { routeJSON($0) },
-            "modals": navigation.modals.map { ["stack": $0.stack.map { routeJSON($0) }, "presentation": presentationString($0.presentation)] },
+            "modals": navigation.modals.map { modal -> [String: Any] in ["stack": modal.stack.map { routeJSON($0) }, "presentation": presentationString(modal.presentation)] },
             "current_route": routeJSON(navigation.currentRoute),
-            "serialized_current": ["path": navigation.serializedCurrent.path, "params": navigation.serializedCurrent.params.map { ["key": $0.key, "value": $0.value] }]
+            "serialized_current": ["path": navigation.serializedCurrent.path, "params": navigation.serializedCurrent.params.map { param -> [String: Any] in ["key": param.key, "value": param.value] }] as [String: Any]
         ]
     }
 
-    static func tabsJSON(_ workspace: ItemsTabWorkspace) -> Any {
+    static func tabsJSON(_ workspace: ItemsTabWorkspace) -> [String: Any] {
         return [
             "active_tab": optionalTabIdJSON(workspace.activeTab),
-            "tabs": workspace.tabs.map { tab in
+            "tabs": workspace.tabs.map { tab -> [String: Any] in
                 [
-                    "id": ["value": tab.id.value],
+                    "id": ["value": tab.id.value] as [String: Any],
                     "title": tab.title,
                     "pinned": tab.pinned,
                     "navigation": navigationJSON(tab.navigation),
-                    "outstanding_effects": tab.outstandingEffects.map { ["value": $0.value] },
+                    "outstanding_effects": tab.outstandingEffects.map { effectId -> [String: Any] in ["value": effectId.value] },
                     "detail": detailJSON(tab.detail)
                 ]
             }
         ]
     }
 
-    static func routeJSON(_ route: ItemsRoute) -> Any {
+    static func routeJSON(_ route: ItemsRoute) -> [String: Any] {
         switch route {
         case .list: return ["kind": "list"]
         case .detail(let itemId): return ["kind": "detail", "item_id": itemId]
         }
     }
 
-    static func effectJSON(_ effect: ItemsEffect) -> Any {
+    static func effectJSON(_ effect: ItemsEffect) -> [String: Any] {
         switch effect {
         case .fetchList(let effectId, let request):
-            return ["kind": "fetch_list", "effect_id": ["value": effectId.value], "request": requestJSON(request)]
+            return ["kind": "fetch_list", "effect_id": ["value": effectId.value] as [String: Any], "request": requestJSON(request)]
         case .fetchDetail(let effectId, let itemId, let request):
-            return ["kind": "fetch_detail", "effect_id": ["value": effectId.value], "item_id": itemId, "request": requestJSON(request)]
+            return ["kind": "fetch_detail", "effect_id": ["value": effectId.value] as [String: Any], "item_id": itemId, "request": requestJSON(request)]
         }
     }
 
-    static func requestJSON(_ request: ApiRequest) -> Any {
+    static func requestJSON(_ request: ApiRequest) -> [String: Any] {
         return [
             "body": request.body.map { Array($0) } as Any? ?? NSNull(),
-            "effect_id": ["value": request.effectId.value],
-            "headers": request.headers.map { ["name": $0.name, "value": $0.value] },
-            "method": ["kind": methodString(request.method)],
+            "effect_id": ["value": request.effectId.value] as [String: Any],
+            "headers": request.headers.map { header -> [String: Any] in ["name": header.name, "value": header.value] },
+            "method": ["kind": methodString(request.method)] as [String: Any],
             "path": request.path
         ]
     }
 
-    static func cancelledEffectJSON(_ effect: CancelEffect) -> Any {
-        return ["effect_id": ["value": effect.effectId.value]]
+    static func cancelledEffectJSON(_ effect: CancelEffect) -> [String: Any] {
+        return ["effect_id": ["value": effect.effectId.value] as [String: Any]]
     }
 
     static func optionalEffectIdJSON(_ id: EffectId?) -> Any {

@@ -1,4 +1,5 @@
 // Demo tour session driving the sample app through fixture steps.
+import AIDIOS
 import Foundation
 import SampleClientCoreBindings
 
@@ -44,43 +45,47 @@ public final class DemoTourSession {
         guard let tourVersion = root["tour_version"] as? NSNumber, tourVersion.intValue == 1 else {
             throw DemoTourError.invalid("tour_version must be 1")
         }
-        var parsedScenes: [Scene] = []
-        var parsedSteps: [Step] = []
-        var seenNonIOS = false
-        if let sceneArray = root["scenes"] as? [[String: Any]] {
-            for sceneDict in sceneArray {
-                let platforms = (sceneDict["platforms"] as? [String]) ?? ["ios"]
-                let isIOS = platforms.contains("ios")
-                if !isIOS {
-                    seenNonIOS = true
-                } else if seenNonIOS {
-                    throw DemoTourError.invalid("iOS scene appears after a non-iOS scene")
-                }
-                guard isIOS else { continue }
-                let id = (sceneDict["id"] as? String) ?? (sceneDict["name"] as? String) ?? ""
-                let start = (sceneDict["start_step"] as? NSNumber)?.intValue ?? (sceneDict["startStep"] as? NSNumber)?.intValue ?? parsedSteps.count
-                let end = (sceneDict["end_step"] as? NSNumber)?.intValue ?? (sceneDict["endStep"] as? NSNumber)?.intValue ?? start
-                parsedScenes.append(Scene(id: id, startStep: start, endStep: end))
-                if let sceneSteps = sceneDict["steps"] as? [Any] {
-                    for (offset, raw) in sceneSteps.enumerated() {
-                        parsedSteps.append(try Self.parseStep(raw, index: start + offset))
-                    }
-                }
-            }
+        guard let sceneArray = root["scenes"] as? [[String: Any]] else {
+            throw DemoTourError.missingField("scenes")
         }
-        if parsedScenes.isEmpty {
+        var parsedScenes: [Scene] = []
+        for sceneDict in sceneArray {
+            guard let platforms = sceneDict["platforms"] as? [String] else {
+                throw DemoTourError.missingField("platforms")
+            }
+            guard platforms.contains("ios") else { continue }
+            guard let id = sceneDict["id"] as? String, let start = (sceneDict["start_step"] as? NSNumber)?.intValue, let end = (sceneDict["end_step"] as? NSNumber)?.intValue else {
+                throw DemoTourError.invalid("iOS scene missing id, start_step, or end_step")
+            }
+            guard start >= 0, end > start else {
+                throw DemoTourError.invalid("Invalid iOS scene range \(start)..<\(end)")
+            }
+            parsedScenes.append(Scene(id: id, startStep: start, endStep: end))
+        }
+        guard !parsedScenes.isEmpty else {
             throw DemoTourError.invalid("No iOS scenes")
         }
-        if parsedSteps.isEmpty, let topSteps = root["steps"] as? [Any] {
-            for (index, raw) in topSteps.enumerated() {
-                parsedSteps.append(try Self.parseStep(raw, index: index))
+        guard parsedScenes.first?.startStep == 0 else {
+            throw DemoTourError.invalid("First iOS scene must start at step 0")
+        }
+        for (previous, current) in zip(parsedScenes, parsedScenes.dropFirst()) {
+            guard current.startStep == previous.endStep else {
+                throw DemoTourError.invalid("iOS scene ranges are not contiguous: \(previous.endStep) != \(current.startStep)")
             }
         }
-        if parsedSteps.isEmpty {
-            throw DemoTourError.invalid("No steps")
+        guard let topSteps = root["steps"] as? [[String: Any]] else {
+            throw DemoTourError.missingField("steps")
+        }
+        var allSteps: [Step] = []
+        for (index, raw) in topSteps.enumerated() {
+            allSteps.append(try Self.parseStep(raw, index: index))
+        }
+        let iosSteps = allSteps.filter { step in parsedScenes.contains { $0.startStep <= step.index && step.index < $0.endStep } }
+        guard let lastEnd = parsedScenes.last?.endStep, iosSteps.count == lastEnd, iosSteps.map(\.index).sorted() == Array(0..<lastEnd) else {
+            throw DemoTourError.invalid("iOS steps do not cover contiguous range 0..<\(lastEnd ?? -1)")
         }
         self.scenes = parsedScenes
-        self.steps = parsedSteps.sorted { $0.index < $1.index }
+        self.steps = iosSteps.sorted { $0.index < $1.index }
     }
 
     public static func config(from data: Data) throws -> SampleConfig {
@@ -174,8 +179,9 @@ public final class DemoTourSession {
             try verify(step: step, outcome: outcome, thrownError: thrownError)
         } catch {
             if failureMessage == nil {
-                recordFailure(error.localizedDescription)
+                failureMessage = error.localizedDescription
             }
+            writeStatus()
             throw error
         }
         nextStepIndex += 1
@@ -188,7 +194,7 @@ public final class DemoTourSession {
     private func verify(step: Step, outcome: ItemsDispatchOutcome?, thrownError: Error?) throws {
         let expected = step.expected
         let expectedError = expected["error"]
-        if let expectedError {
+        if let expectedError, !(expectedError is NSNull) {
             guard let thrownError else {
                 throw DemoTourError.failure("Step \(step.index) expected an error but none was thrown")
             }
@@ -241,29 +247,26 @@ public final class DemoTourSession {
     }
 
     private func isExpectedError(_ expected: Any, _ error: Error) -> Bool {
-        guard let dict = expected as? [String: Any] else { return false }
-        let description = String(describing: error)
-        let isCannotPopRoot = description.contains("cannotPopRoot") || description.contains("CannotPopRoot") || description.contains("cannot_pop_root") || description.contains("cannot pop root")
-        if isCannotPopRoot {
-            return Self.containsCannotPopRoot(dict)
+        guard Self.isCannotPopRootExpected(expected) else { return false }
+        guard let coreError = error as? ClientCoreError<ItemsError>, case .domain(let domainError) = coreError else {
+            return false
         }
-        return false
+        guard case .Router(source: .CannotPopRoot) = domainError else {
+            return false
+        }
+        return true
     }
 
-    private static func containsCannotPopRoot(_ value: Any) -> Bool {
-        if let string = value as? String {
-            return string.contains("cannotPopRoot") || string.contains("CannotPopRoot") || string.contains("cannot_pop_root")
+    private static func isCannotPopRootExpected(_ value: Any) -> Bool {
+        guard let dict = value as? [String: Any], dict["kind"] as? String == "reducer",
+              let errorDict = dict["error"] as? [String: Any], errorDict["kind"] as? String == "router",
+              let source = errorDict["source"] as? [String: Any], source["kind"] as? String == "cannot_pop_root" else {
+            return false
         }
-        if let dict = value as? [String: Any] {
-            return dict.values.contains { containsCannotPopRoot($0) }
-        }
-        if let array = value as? [Any] {
-            return array.contains { containsCannotPopRoot($0) }
-        }
-        return false
+        return true
     }
 
-    private func recordFailure(_ message: String) -> Never {
+    private func recordFailure(_ message: String) throws -> Never {
         if failureMessage == nil {
             failureMessage = message
         }
@@ -302,16 +305,15 @@ public final class DemoTourSession {
               let dict = object as? [String: Any],
               let id = (dict["id"] as? NSNumber)?.intValue,
               let action = dict["action"] as? String else {
-            ack = (dict?["id"] as? NSNumber)?.intValue ?? ack
             if failureMessage == nil {
                 failureMessage = "Malformed command"
             }
             writeStatus()
             return
         }
-        ack = id
         if action == "scripted" {
             guard let step = (dict["step"] as? NSNumber)?.intValue else {
+                ack = id
                 if failureMessage == nil { failureMessage = "Scripted command missing step" }
                 writeStatus()
                 return
@@ -322,9 +324,11 @@ public final class DemoTourSession {
                 if failureMessage == nil {
                     failureMessage = error.localizedDescription
                 }
-                writeStatus()
             }
+            ack = id
+            writeStatus()
         } else {
+            ack = id
             if failureMessage == nil {
                 failureMessage = "Unknown action: \(action)"
             }
@@ -349,45 +353,33 @@ public final class DemoTourSession {
         guard let dict = raw as? [String: Any] else {
             throw DemoTourError.invalid("Step must be an object")
         }
-        let stepIndex = (dict["index"] as? NSNumber)?.intValue ?? index
-        let expected: [String: Any]
-        if let nested = dict["expected"] as? [String: Any] {
-            expected = nested
-        } else {
-            var filtered = dict
-            filtered.removeValue(forKey: "kind")
-            filtered.removeValue(forKey: "index")
-            filtered.removeValue(forKey: "event")
-            filtered.removeValue(forKey: "effect_id")
-            filtered.removeValue(forKey: "response")
-            filtered.removeValue(forKey: "status")
-            filtered.removeValue(forKey: "body")
-            filtered.removeValue(forKey: "headers")
-            expected = filtered
-        }
-        let kindString = (dict["kind"] as? String) ?? (dict["step_kind"] as? String) ?? ""
+        guard let _ = dict["label"] as? String else { throw DemoTourError.missingField("label") }
+        guard let input = dict["input"] as? [String: Any] else { throw DemoTourError.missingField("input") }
+        guard let expected = dict["expected"] as? [String: Any] else { throw DemoTourError.missingField("expected") }
+        guard let kindString = input["kind"] as? String else { throw DemoTourError.missingField("kind") }
         switch kindString {
         case "event":
-            guard let eventValue = dict["event"] else { throw DemoTourError.missingField("event") }
-            return Step(index: stepIndex, kind: .event(try DemoTourJSON.parseEvent(eventValue)), expected: expected)
+            guard let eventValue = input["event"] else { throw DemoTourError.missingField("event") }
+            return Step(index: index, kind: .event(try DemoTourJSON.parseEvent(eventValue)), expected: expected)
         case "api_response":
-            let effectId = try DemoTourJSON.parseEffectId(dict["effect_id"] ?? dict["effectId"])
-            let responseDict = dict["response"] as? [String: Any] ?? dict
-            let status = (responseDict["status"] as? NSNumber)?.intValue ?? 200
-            let headers: [Header] = ((responseDict["headers"] as? [[String: Any]]) ?? []).compactMap { headerDict in
-                guard let name = headerDict["name"] as? String, let value = headerDict["value"] as? String else { return nil }
+            guard let effectIdValue = input["effect_id"] else { throw DemoTourError.missingField("effect_id") }
+            guard let responseDict = input["response"] as? [String: Any] else { throw DemoTourError.missingField("response") }
+            let effectId = try DemoTourJSON.parseEffectId(effectIdValue)
+            guard let status = (responseDict["status"] as? NSNumber)?.intValue else { throw DemoTourError.missingField("status") }
+            guard let headerDicts = responseDict["headers"] as? [[String: Any]] else { throw DemoTourError.missingField("headers") }
+            let headers: [Header] = try headerDicts.map { headerDict in
+                guard let name = headerDict["name"] as? String, let value = headerDict["value"] as? String else {
+                    throw DemoTourError.invalid("Invalid header")
+                }
                 return Header(name: name, value: value)
             }
             let body = try parseBody(responseDict["body"])
-            return Step(index: stepIndex, kind: .apiResponse(effectId: effectId, response: ApiResponse(effectId: effectId, status: UInt16(status), headers: headers, body: body)), expected: expected)
+            return Step(index: index, kind: .apiResponse(effectId: effectId, response: ApiResponse(effectId: effectId, status: UInt16(status), headers: headers, body: body)), expected: expected)
         case "effect_result":
-            let effectId = try DemoTourJSON.parseEffectId(dict["effect_id"] ?? dict["effectId"])
-            guard let eventValue = dict["event"] else { throw DemoTourError.missingField("event") }
-            return Step(index: stepIndex, kind: .effectResult(effectId: effectId, event: try DemoTourJSON.parseEvent(eventValue)), expected: expected)
+            guard let effectIdValue = input["effect_id"] else { throw DemoTourError.missingField("effect_id") }
+            guard let eventValue = input["event"] else { throw DemoTourError.missingField("event") }
+            return Step(index: index, kind: .effectResult(effectId: try DemoTourJSON.parseEffectId(effectIdValue), event: try DemoTourJSON.parseEvent(eventValue)), expected: expected)
         default:
-            if let eventValue = dict["event"] {
-                return Step(index: stepIndex, kind: .event(try DemoTourJSON.parseEvent(eventValue)), expected: expected)
-            }
             throw DemoTourError.unknownKind(kindString)
         }
     }
