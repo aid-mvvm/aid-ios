@@ -59,7 +59,7 @@ public struct ItemsRootView: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") {
-                                controller.dismissSheet()
+                                _ = try? controller.dismissSheet()
                             }
                             .accessibilityIdentifier("demo.modal.dismiss")
                         }

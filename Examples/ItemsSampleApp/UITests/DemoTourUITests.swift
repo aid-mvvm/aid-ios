@@ -235,49 +235,60 @@ final class DemoTourUITests: XCTestCase {
             throw TourError.unsupportedStep("step \(stepIndex) has no input kind")
         }
         switch kind {
-        case "load_list":
-            if previousListKind == "error" || previousListKind == "empty" {
+        case "event":
+            guard let event = input["event"] as? [String: Any],
+                  let eventKind = event["kind"] as? String else {
+                throw TourError.unsupportedStep("event at step \(stepIndex) has no event kind")
+            }
+            switch eventKind {
+            case "load_list":
+                if previousListKind == "error" || previousListKind == "empty" {
+                    try tapHittable(identifier: "demo.items.retry", in: app)
+                } else {
+                    try tapHittable(identifier: "demo.items.refresh", in: app)
+                }
+            case "open_item":
+                guard let itemId = event["item_id"] as? String else {
+                    throw TourError.unsupportedStep("open_item at step \(stepIndex) has no item_id")
+                }
+                try tapHittable(identifier: "demo.items.item.\(itemId)", in: app)
+            case "load_detail":
                 try tapHittable(identifier: "demo.items.retry", in: app)
-            } else {
-                try tapHittable(identifier: "demo.items.refresh", in: app)
-            }
-        case "open_item":
-            guard let itemId = input["item_id"] as? String else {
-                throw TourError.unsupportedStep("open_item at step \(stepIndex) has no item_id")
-            }
-            try tapHittable(identifier: "demo.items.item.\(itemId)", in: app)
-        case "load_detail":
-            try tapHittable(identifier: "demo.items.retry", in: app)
-        case "back":
-            try tapHittable(identifier: "demo.navigation.back", in: app)
-        case "select_tab":
-            let tabId = (input["tab_id"] as? [String: Any])?["value"] as? String ?? (input["tab_id"] as? String)
-            guard tabId == "home" else {
-                throw TourError.unsupportedStep("select_tab at step \(stepIndex) with tab_id \(tabId ?? "nil")")
-            }
-            try tapHittable(identifier: "demo.navigation.home", in: app)
-        case "navigate":
-            guard let action = input["action"] as? [String: Any],
-                  let actionKind = action["kind"] as? String else {
-                throw TourError.unsupportedStep("navigate at step \(stepIndex) has no action kind")
-            }
-            switch actionKind {
-            case "present_modal":
-                try tapHittable(identifier: "demo.modal.present", in: app)
-            case "dismiss_modal":
-                try tapHittable(identifier: "demo.modal.dismiss", in: app)
-            case "push":
+            case "back":
+                try tapHittable(identifier: "demo.navigation.back", in: app)
+            case "select_tab":
+                let tabId = (event["tab_id"] as? [String: Any])?["value"] as? String ?? (event["tab_id"] as? String)
+                guard tabId == "home" else {
+                    throw TourError.unsupportedStep("select_tab at step \(stepIndex) with tab_id \(tabId ?? "nil")")
+                }
+                try tapHittable(identifier: "demo.navigation.home", in: app)
+            case "navigate":
+                guard let action = event["action"] as? [String: Any],
+                      let actionKind = action["kind"] as? String else {
+                    throw TourError.unsupportedStep("navigate at step \(stepIndex) has no action kind")
+                }
+                switch actionKind {
+                case "present_modal":
+                    try tapHittable(identifier: "demo.modal.present", in: app)
+                case "dismiss_modal":
+                    try tapHittable(identifier: "demo.modal.dismiss", in: app)
+                case "push":
+                    try channel.sendScriptedCommand(step: stepIndex)
+                default:
+                    throw TourError.unsupportedStep("navigate action \(actionKind) at step \(stepIndex)")
+                }
+            case "open_deep_link":
+                guard let url = event["url"] as? String else {
+                    throw TourError.unsupportedStep("open_deep_link at step \(stepIndex) has no url")
+                }
+                try channel.requestDeepLink(url: url)
+                try dismissSpringBoardPromptIfPresent()
+            case "close_tab":
                 try channel.sendScriptedCommand(step: stepIndex)
             default:
-                throw TourError.unsupportedStep("navigate action \(actionKind) at step \(stepIndex)")
+                throw TourError.unsupportedStep("\(eventKind) at step \(stepIndex)")
             }
-        case "open_deep_link":
-            guard let url = input["url"] as? String else {
-                throw TourError.unsupportedStep("open_deep_link at step \(stepIndex) has no url")
-            }
-            try channel.requestDeepLink(url: url)
-            try dismissSpringBoardPromptIfPresent()
-        case "api_response", "effect_result", "close_tab":
+        case "api_response", "effect_result":
             try channel.sendScriptedCommand(step: stepIndex)
         default:
             throw TourError.unsupportedStep("\(kind) at step \(stepIndex)")
@@ -381,7 +392,7 @@ final class DemoTourUITests: XCTestCase {
     private func verifyList(app: XCUIApplication, step: [String: Any], stepIndex: Int) throws {
         try waitForExistence(identifier: "demo.items.list", in: app)
         guard let list = expectedListState(for: step), let kind = list["kind"] as? String else {
-            return
+            throw TourError.unexpectedState("step \(stepIndex) has no expected list state")
         }
         switch kind {
         case "loaded":
@@ -426,24 +437,24 @@ final class DemoTourUITests: XCTestCase {
                 try waitForText(body, in: app)
             }
         case "loading" where matchesRoute:
-            if let fallback = fallbackTitle(for: routeItemId, in: step) {
-                try waitForText(fallback, in: app)
-            } else {
-                try waitForText("Loading…", in: app)
-            }
+            try waitForText("Loading item…", in: app)
         case "error" where matchesRoute:
-            if let message = detail?["message"] as? String {
-                try waitForText(message, in: app)
+            guard let message = detail?["message"] as? String else {
+                throw TourError.unexpectedState("error detail at step \(stepIndex) has no message")
             }
+            try waitForText(message, in: app)
         case "idle", nil:
-            if let fallback = fallbackTitle(for: routeItemId, in: step) {
-                try waitForText(fallback, in: app)
+            guard let fallback = fallbackTitle(for: routeItemId, in: step) else {
+                throw TourError.unexpectedState("step \(stepIndex) has no verifiable detail state")
             }
+            try waitForText(fallback, in: app)
         default:
             if let fallback = fallbackTitle(for: routeItemId, in: step) {
                 try waitForText(fallback, in: app)
             } else if let title = (detail?["item"] as? [String: Any])?["title"] as? String {
                 try waitForText(title, in: app)
+            } else {
+                throw TourError.unexpectedState("step \(stepIndex) has no verifiable detail state")
             }
         }
     }

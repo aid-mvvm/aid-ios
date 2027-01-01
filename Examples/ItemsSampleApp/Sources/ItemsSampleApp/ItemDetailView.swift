@@ -21,10 +21,18 @@ public struct ItemDetailView: View {
             .background(AdaptiveColor.background)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("demo.items.detail")
-            #if os(iOS)
-            .navigationBarBackButtonHidden(true)
-            #endif
+            .modifier(HideNavigationBackButtonModifier())
             .toolbar { detailToolbar }
+    }
+
+    private struct HideNavigationBackButtonModifier: ViewModifier {
+        func body(content: Content) -> some View {
+            #if os(iOS)
+            return content.navigationBarBackButtonHidden(true)
+            #else
+            return content
+            #endif
+        }
     }
 
     @ToolbarContentBuilder
