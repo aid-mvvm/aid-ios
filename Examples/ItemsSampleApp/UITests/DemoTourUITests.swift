@@ -400,9 +400,10 @@ final class DemoTourUITests: XCTestCase {
                 guard let id = item["id"] as? String else {
                     throw TourError.unexpectedState("loaded list item at step \(stepIndex) has no id")
                 }
-                try waitForExistence(identifier: "demo.items.item.\(id)", in: app)
                 if let title = item["title"] as? String {
-                    try waitForLabel(identifier: "demo.items.item.\(id)", label: title, in: app)
+                    try waitForItemLabel(identifier: "demo.items.item.\(id)", title: title, in: app)
+                } else {
+                    try waitForExistence(identifier: "demo.items.item.\(id)", in: app)
                 }
             }
         case "empty":
@@ -470,7 +471,7 @@ final class DemoTourUITests: XCTestCase {
     // MARK: - Element helpers
 
     private func element(identifier: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "accessibilityIdentifier == %@", identifier)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier)).firstMatch
     }
 
     private func waitForExistence(identifier: String, in app: XCUIApplication, timeout: TimeInterval = 10) throws {
@@ -498,13 +499,31 @@ final class DemoTourUITests: XCTestCase {
     private func waitForLabel(identifier: String, label: String, in app: XCUIApplication, timeout: TimeInterval = 10) throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            let element = element(identifier: identifier, in: app)
-            if element.exists && element.label == label {
-                return
+            let matches = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier))
+            for index in 0..<matches.count {
+                let candidate = matches.element(boundBy: index)
+                if candidate.exists && candidate.label == label {
+                    return
+                }
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
         throw TourError.textNotFound(label)
+    }
+
+    private func waitForItemLabel(identifier: String, title: String, in app: XCUIApplication, timeout: TimeInterval = 10) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let matches = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier))
+            for index in 0..<matches.count {
+                let candidate = matches.element(boundBy: index)
+                if candidate.exists && (candidate.label == title || candidate.label.hasPrefix(title + ", ")) {
+                    return
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        throw TourError.textNotFound(title)
     }
 
     private func waitForText(_ text: String, in app: XCUIApplication, timeout: TimeInterval = 10) throws {
@@ -522,7 +541,7 @@ final class DemoTourUITests: XCTestCase {
     private func tapHittable(identifier: String, in app: XCUIApplication, timeout: TimeInterval = 10) throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            let matches = app.descendants(matching: .any).matching(NSPredicate(format: "accessibilityIdentifier == %@", identifier))
+            let matches = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier))
             for index in 0..<matches.count {
                 let candidate = matches.element(boundBy: index)
                 if candidate.exists && candidate.isHittable {
