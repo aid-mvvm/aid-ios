@@ -49,7 +49,7 @@ public struct ClientCoreTransitionDiagnosticsReport: Sendable, Equatable {
 /// Opt-in transition frame diagnostics. Disabled by default; when
 /// disabled, recording calls return after checking `isEnabled`.
 @MainActor
-public final class ClientCoreTransitionDiagnostics: NSObject {
+public final class ClientCoreTransitionDiagnostics {
     public static let mainThreadStallThresholdMs: Double = 50
     public static let missedFrameMultiplier: Double = 1.5
 
@@ -75,6 +75,7 @@ public final class ClientCoreTransitionDiagnostics: NSObject {
 
     #if os(iOS)
     private var displayLink: CADisplayLink?
+    private var displayLinkTarget: DisplayLinkTarget?
     #endif
 
     #if canImport(os)
@@ -85,9 +86,7 @@ public final class ClientCoreTransitionDiagnostics: NSObject {
     private var signpostState: OSSignpostIntervalState?
     #endif
 
-    public override init() {
-        super.init()
-    }
+    public init() {}
 
     public func enable() {
         isEnabled = true
@@ -148,7 +147,7 @@ public final class ClientCoreTransitionDiagnostics: NSObject {
         #endif
         #if canImport(os)
         if let signpostState {
-            signposter.endInterval(signpostState)
+            signposter.endInterval("transition", signpostState)
             self.signpostState = nil
         }
         #endif
@@ -212,9 +211,11 @@ public final class ClientCoreTransitionDiagnostics: NSObject {
 
     #if os(iOS)
     private func startDisplayLink() {
+        let target = DisplayLinkTarget()
+        target.diagnostics = self
         let link = CADisplayLink(
-            target: self,
-            selector: #selector(displayLinkDidFire(_:))
+            target: target,
+            selector: #selector(DisplayLinkTarget.displayLinkDidFire(_:))
         )
         link.preferredFrameRateRange = CAFrameRateRange(
             minimum: 60,
@@ -223,15 +224,17 @@ public final class ClientCoreTransitionDiagnostics: NSObject {
         )
         link.add(to: .main, forMode: .common)
         displayLink = link
+        displayLinkTarget = target
     }
 
     private func stopDisplayLink() {
         displayLink?.invalidate()
         displayLink = nil
+        displayLinkTarget = nil
         lastDisplayLinkTimestamp = nil
     }
 
-    @objc func displayLinkDidFire(_ link: CADisplayLink) {
+    private func handleDisplayLink(_ link: CADisplayLink) {
         guard isEnabled, isMeasuring else { return }
         if !hasExplicitRefreshRate {
             let duration = link.targetTimestamp - link.timestamp
@@ -245,7 +248,21 @@ public final class ClientCoreTransitionDiagnostics: NSObject {
         }
         lastDisplayLinkTimestamp = timestamp
     }
+
     #else
     private func stopDisplayLink() {}
     #endif
 }
+
+#if os(iOS)
+private final class DisplayLinkTarget: NSObject {
+    weak var diagnostics: ClientCoreTransitionDiagnostics?
+
+    @objc func displayLinkDidFire(_ link: CADisplayLink) {
+        guard let diagnostics else { return }
+        Task { @MainActor in
+            diagnostics.handleDisplayLink(link)
+        }
+    }
+}
+#endif

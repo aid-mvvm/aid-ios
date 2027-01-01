@@ -7,6 +7,7 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
     private let root: (Navigation.Route) -> Root
     private let destination: (Navigation.Route) -> Destination
     private let transitionViewRegistry: ClientCoreTransitionViewRegistry?
+    private let transitionDiagnostics: ClientCoreTransitionDiagnostics?
 
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
@@ -19,6 +20,7 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
         self.root = root
         self.destination = destination
         self.transitionViewRegistry = nil
+        self.transitionDiagnostics = nil
     }
 
     public init(
@@ -33,6 +35,23 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
         self.root = root
         self.destination = destination
         self.transitionViewRegistry = transitionViewRegistry
+        self.transitionDiagnostics = nil
+    }
+
+    public init(
+        store: ClientCoreStore<StoreBinding>,
+        adapter: ClientCoreNavigationAdapter<StoreBinding, Navigation>,
+        root: @escaping (Navigation.Route) -> Root,
+        destination: @escaping (Navigation.Route) -> Destination,
+        transitionViewRegistry: ClientCoreTransitionViewRegistry?,
+        transitionDiagnostics: ClientCoreTransitionDiagnostics?
+    ) {
+        self.store = store
+        self.adapter = adapter
+        self.root = root
+        self.destination = destination
+        self.transitionViewRegistry = transitionViewRegistry
+        self.transitionDiagnostics = transitionDiagnostics
     }
 
     private var transitionEnvironment: ClientCoreTransitionEnvironment {
@@ -62,8 +81,28 @@ public struct ClientCoreNavigationView<StoreBinding: ClientCoreBinding, Navigati
                 }
                 shouldAnimateState = adapter.transitionSequenceTracker
                     .shouldAnimate(sequenceId: newId)
+                if shouldAnimateState {
+                    beginDiagnosticsIfNeeded(sequenceId: newId)
+                }
             }
         )
+    }
+
+    private func beginDiagnosticsIfNeeded(sequenceId: UInt64) {
+        guard let transitionDiagnostics,
+              transitionDiagnostics.isEnabled else { return }
+        transitionDiagnostics.beginTransition(sequenceId: sequenceId)
+        let native = adapter.resolvedNativeTransition(
+            environment: transitionEnvironment
+        )
+        let duration = ClientCoreTransitionAnimationConverter
+            .durationSeconds(for: native?.timing)
+        Task { @MainActor in
+            try? await Task.sleep(
+                nanoseconds: UInt64(duration * 1_000_000_000)
+            )
+            transitionDiagnostics.endTransition()
+        }
     }
 
     public var body: some View {
