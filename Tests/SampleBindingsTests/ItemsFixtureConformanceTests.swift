@@ -440,6 +440,13 @@ final class ItemsFixtureConformanceTests: XCTestCase {
         case .EmptyRouteParamKey: return ["kind": "empty_route_param_key"]
         case .RouteDeserializationFailed(let message): return ["kind": "route_deserialization_failed", "message": message]
         case .UnknownRoute(let path): return ["kind": "unknown_route", "path": path]
+        case .CannotClosePinnedTab: return ["kind": "cannot_close_pinned_tab"]
+        case .NoActiveTab: return ["kind": "no_active_tab"]
+        case .InvalidTabIndex(let index, let tabCount): return ["kind": "invalid_tab_index", "index": index, "tab_count": tabCount]
+        case .DuplicateEffectId(let effectId): return ["kind": "duplicate_effect_id", "effect_id": effectId]
+        case .EmptyEffectId: return ["kind": "empty_effect_id"]
+        case .CannotReorderPinnedTab: return ["kind": "cannot_reorder_pinned_tab"]
+        case .TabWorkspaceJson(let message): return ["kind": "tab_workspace_json", "message": message]
         }
     }
     private func deepLinkErrorJSON(_ error: DeepLinkError) -> [String: Any] {
