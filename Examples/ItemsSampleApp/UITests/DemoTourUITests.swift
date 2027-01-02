@@ -121,7 +121,8 @@ final class DemoTourUITests: XCTestCase {
                     throw TourError.invalidFixture("step \(stepIndex) is out of range")
                 }
                 let step = tour.steps[stepIndex]
-                try performStep(step, at: stepIndex, app: app, channel: channel, previousListKind: previousListKind)
+                let previousStep = stepIndex > 0 ? tour.steps[stepIndex - 1] : nil
+                try performStep(step, at: stepIndex, app: app, channel: channel, previousListKind: previousListKind, previousStep: previousStep)
                 _ = try channel.waitForNextStep(stepIndex + 1)
                 try verifyExpectedState(step, at: stepIndex, app: app, isCheckpoint: scene.checkpoints.contains { $0.step == stepIndex })
 
@@ -228,7 +229,8 @@ final class DemoTourUITests: XCTestCase {
         at stepIndex: Int,
         app: XCUIApplication,
         channel: DemoTourControlChannel,
-        previousListKind: String?
+        previousListKind: String?,
+        previousStep: [String: Any]? = nil
     ) throws {
         guard let input = step["input"] as? [String: Any],
               let kind = input["kind"] as? String else {
@@ -251,7 +253,11 @@ final class DemoTourUITests: XCTestCase {
                 guard let itemId = event["item_id"] as? String else {
                     throw TourError.unsupportedStep("open_item at step \(stepIndex) has no item_id")
                 }
-                try tapHittable(identifier: "demo.items.item.\(itemId)", in: app)
+                if activeRouteKind(for: previousStep) == "detail" {
+                    try channel.sendScriptedCommand(step: stepIndex)
+                } else {
+                    try tapHittable(identifier: "demo.items.item.\(itemId)", in: app)
+                }
             case "load_detail":
                 try tapHittable(identifier: "demo.items.retry", in: app)
             case "back":
@@ -386,6 +392,20 @@ final class DemoTourUITests: XCTestCase {
         if let expected = step["expected"] as? [String: Any],
            let detail = expected["detail"] as? [String: Any] {
             return detail
+        }
+        return nil
+    }
+
+    private func activeRouteKind(for step: [String: Any]?) -> String? {
+        guard let step, let navigation = expectedNavigation(for: step) else { return nil }
+        let modals = (navigation["modals"] as? [[String: Any]]) ?? []
+        if let lastModal = modals.last,
+           let stack = lastModal["stack"] as? [[String: Any]],
+           let last = stack.last {
+            return last["kind"] as? String
+        }
+        if let stack = navigation["active_stack"] as? [[String: Any]], let last = stack.last {
+            return last["kind"] as? String
         }
         return nil
     }

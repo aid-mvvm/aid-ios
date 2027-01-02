@@ -140,6 +140,8 @@ public final class DemoTourSession {
                 }
             case .closeTab:
                 break
+            case .openItem:
+                break
             default:
                 throw recordFailure("Scripted step \(step.index) is not allowed as scripted")
             }
