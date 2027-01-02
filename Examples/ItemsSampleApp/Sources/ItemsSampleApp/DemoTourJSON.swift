@@ -198,7 +198,7 @@ internal enum DemoTourJSON {
         return [
             "active_tab": optionalTabIdJSON(navigation.activeTab),
             "active_stack": navigation.activeStack.map { routeJSON($0) },
-            "modals": navigation.modals.map { modal -> [String: Any] in ["stack": modal.stack.map { routeJSON($0) }, "presentation": presentationString(modal.presentation)] },
+            "modals": navigation.modals.map { modal -> [String: Any] in ["stack": modal.stack.map { routeJSON($0) }, "presentation": ["kind": presentationString(modal.presentation)] as [String: Any]] },
             "current_route": routeJSON(navigation.currentRoute),
             "serialized_current": ["path": navigation.serializedCurrent.path, "params": navigation.serializedCurrent.params.map { param -> [String: Any] in ["key": param.key, "value": param.value] }] as [String: Any]
         ]
