@@ -19,7 +19,7 @@ env:
 
 jobs:
   swift-macos:
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - name: Check out repository
@@ -48,24 +48,36 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: aid-mvvm/aid-mvvm
-          ref: refs/tags/v0.1.0
+          ref: 207c33a69f76c899d7dfdc498fba3ef1373d9de8
           path: .generated/aid-mvvm
           persist-credentials: false
 
-      - name: Verify framework tag commit
+      - name: Verify framework commit
         run: |
           HEAD="$(git -C .generated/aid-mvvm rev-parse HEAD)"
           printf '%s\n' "aid-mvvm HEAD: $HEAD"
-          if [ "$HEAD" != "b502b9f54057146b784304c79d673a4155e5982e" ]; then
-            printf '%s\n' "error: expected aid-mvvm commit b502b9f54057146b784304c79d673a4155e5982e, got $HEAD" >&2
+          if [ "$HEAD" != "207c33a69f76c899d7dfdc498fba3ef1373d9de8" ]; then
+            printf '%s\n' "error: expected aid-mvvm commit 207c33a69f76c899d7dfdc498fba3ef1373d9de8, got $HEAD" >&2
             exit 1
           fi
+
+      - name: Verify committed fixtures match pinned framework
+        run: |
+          for fixture in fixtures/items/*.json fixtures/demo/demo_tour.json; do
+            cmp "$fixture" ".generated/aid-mvvm/samples/sample-client-core/$fixture"
+          done
+          cmp scripts/validate_demo_media.py .generated/aid-mvvm/samples/sample-client-core/scripts/validate_demo_media.py
 
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@1.100.1
 
       - name: Generate sample Swift bindings
         run: bash scripts/generate-sample-bindings.sh --aid-mvvm-dir .generated/aid-mvvm
+
+      - name: Generate iOS sample Xcode project
+        run: |
+          python3 scripts/generate_ios_project.py
+          plutil -lint .generated/ios/ItemsSampleApp.xcodeproj/project.pbxproj
 
       - name: Run sample integration tests
         run: swift test --filter SampleBindingsTests
@@ -82,3 +94,19 @@ jobs:
           path: ${{ runner.temp }}/screenshots/*.png
           retention-days: 7
           if-no-files-found: error
+
+  demo-capture-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run demo capture checks
+        run: |
+          python3 -m unittest discover -s scripts/tests -p '*_test.py' -v
+          python3 -m py_compile scripts/capture_ios_demo.py scripts/generate_ios_project.py scripts/ios_demo_media.py scripts/validate_demo_media.py
+          bash -n scripts/capture-ios-demo.sh
+          bash scripts/capture-ios-demo.sh --help

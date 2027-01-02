@@ -1,0 +1,87 @@
+name: iOS Demo Capture
+
+on:
+  workflow_dispatch:
+  # pull_request labeled is only so a maintainer can manually request a capture
+  # on a pull request before this workflow exists on the default branch
+  # (GitHub only allows workflow_dispatch for workflows on the default branch).
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+env:
+  NO_COLOR: "1"
+  FORCE_COLOR: "0"
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  ios-demo-capture:
+    runs-on: macos-26
+    timeout-minutes: 75
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.label.name == 'demo-capture' && github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: "${{ github.event.pull_request.head.sha || github.sha }}"
+
+      - name: Check out sample client-core source
+        uses: actions/checkout@v7
+        with:
+          repository: aid-mvvm/aid-mvvm
+          ref: 207c33a69f76c899d7dfdc498fba3ef1373d9de8
+          path: .generated/aid-mvvm
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.1
+
+      - name: Ensure FFmpeg and FFprobe are available
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+
+      - name: Run capture
+        run: bash scripts/capture-ios-demo.sh --aid-mvvm-dir .generated/aid-mvvm --output-dir "$RUNNER_TEMP/demo-capture" --diagnostics-dir "$RUNNER_TEMP/ios-capture-diagnostics"
+
+      - name: Validate manifest
+        run: python3 scripts/validate_demo_media.py "$RUNNER_TEMP/demo-capture/manifest.json" --tour fixtures/demo/demo_tour.json --media-dir "$RUNNER_TEMP/demo-capture"
+
+      - name: Write job summary
+        run: |
+          {
+            printf '%s\n' '## iOS Demo Capture'
+            printf '%s\n' ''
+            printf '%s\n' '```json'
+            cat "$RUNNER_TEMP/demo-capture/manifest.json"
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-demo-capture
+          path: |
+            ${{ runner.temp }}/demo-capture/*.png
+            ${{ runner.temp }}/demo-capture/*.mp4
+            ${{ runner.temp }}/demo-capture/manifest.json
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: false
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-demo-capture-diagnostics
+          path: ${{ runner.temp }}/ios-capture-diagnostics
+          retention-days: 7
+          if-no-files-found: warn

@@ -3,3 +3,5 @@
 DerivedData/
 xcuserdata/
 .generated/
+__pycache__/
+/demo-capture/
