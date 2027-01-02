@@ -248,6 +248,170 @@ def _remove_stale_xcresult(diagnostics_dir: Path, mode: str) -> None:
         path.unlink()
 
 
+def _capture_screenshot(simulator_udid: str, destination_path: Path, log_path: Path) -> None:
+    timeouts = (10.0, 15.0, 20.0)
+    last_error: Optional[Exception] = None
+
+    def _log(message: str) -> None:
+        line = f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}"
+        try:
+            print(line, file=sys.stderr, flush=True)
+        except Exception:
+            pass
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+                handle.flush()
+        except OSError:
+            pass
+
+    def _read_temp_output(handle: Any) -> str:
+        try:
+            handle.flush()
+            handle.seek(0)
+            return handle.read().decode("utf-8", errors="ignore")
+        except OSError:
+            return ""
+
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+
+    for attempt, timeout in enumerate(timeouts, start=1):
+        started_at = time.monotonic()
+        try:
+            destination_path.unlink(missing_ok=True)
+        except OSError as exc:
+            last_error = exc
+            _log(
+                f"screenshot attempt {attempt}/{len(timeouts)} failed: "
+                f"filename={destination_path.name} elapsed={time.monotonic() - started_at:.2f}s "
+                f"error={exc}"
+            )
+            if attempt < len(timeouts):
+                time.sleep(1)
+            continue
+        temp_path: Optional[Path] = None
+        temp_handle: Any = None
+        try:
+            temp_handle = tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=str(log_path.parent),
+                prefix=".screenshot-",
+                suffix=".log",
+                delete=False,
+            )
+            temp_path = Path(temp_handle.name)
+            try:
+                result = subprocess.run(
+                    [
+                        "xcrun",
+                        "simctl",
+                        "io",
+                        simulator_udid,
+                        "screenshot",
+                        "--type=png",
+                        str(destination_path),
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=temp_handle,
+                    stderr=subprocess.STDOUT,
+                    timeout=timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                elapsed = time.monotonic() - started_at
+                output = _read_temp_output(temp_handle)
+                last_error = CaptureError(
+                    f"xcrun simctl io screenshot timed out after {timeout} seconds: {destination_path}"
+                )
+                _log(
+                    f"screenshot attempt {attempt}/{len(timeouts)} failed: "
+                    f"filename={destination_path.name} elapsed={elapsed:.2f}s timeout={timeout}s "
+                    f"error=timeout output={output.strip()!r}"
+                )
+            except OSError as exc:
+                elapsed = time.monotonic() - started_at
+                output = _read_temp_output(temp_handle)
+                last_error = exc
+                _log(
+                    f"screenshot attempt {attempt}/{len(timeouts)} failed: "
+                    f"filename={destination_path.name} elapsed={elapsed:.2f}s "
+                    f"error={exc} output={output.strip()!r}"
+                )
+            else:
+                elapsed = time.monotonic() - started_at
+                if result.returncode != 0:
+                    output = _read_temp_output(temp_handle)
+                    last_error = CaptureError(
+                        f"xcrun simctl io screenshot exited with code {result.returncode}: {destination_path}"
+                    )
+                    _log(
+                        f"screenshot attempt {attempt}/{len(timeouts)} failed: "
+                        f"filename={destination_path.name} elapsed={elapsed:.2f}s "
+                        f"returncode={result.returncode} output={output.strip()!r}"
+                    )
+                elif not destination_path.is_file():
+                    last_error = CaptureError(
+                        f"missing screenshot file after successful command: {destination_path}"
+                    )
+                    _log(
+                        f"screenshot attempt {attempt}/{len(timeouts)} failed: "
+                        f"filename={destination_path.name} elapsed={elapsed:.2f}s "
+                        f"error=missing screenshot file"
+                    )
+                else:
+                    try:
+                        ios_demo_media.png_dimensions(destination_path)
+                    except Exception as exc:
+                        last_error = CaptureError(
+                            f"invalid PNG screenshot: {destination_path}: {exc}"
+                        )
+                        _log(
+                            f"screenshot attempt {attempt}/{len(timeouts)} failed: "
+                            f"filename={destination_path.name} elapsed={elapsed:.2f}s "
+                            f"error={exc}"
+                        )
+                    else:
+                        _log(
+                            f"screenshot attempt {attempt}/{len(timeouts)} succeeded: "
+                            f"filename={destination_path.name} elapsed={elapsed:.2f}s"
+                        )
+                        return
+        except OSError as exc:
+            last_error = exc
+            _log(
+                f"screenshot attempt {attempt}/{len(timeouts)} failed: "
+                f"filename={destination_path.name} elapsed={time.monotonic() - started_at:.2f}s "
+                f"error={exc}"
+            )
+        finally:
+            if temp_handle is not None:
+                try:
+                    temp_handle.close()
+                except OSError:
+                    pass
+            if temp_path is not None:
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        if attempt < len(timeouts):
+            time.sleep(1)
+
+    try:
+        destination_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    if last_error is None:
+        last_error = CaptureError(f"failed to capture screenshot: {destination_path}")
+    raise CaptureError(
+        f"failed to capture screenshot {destination_path.name} after {len(timeouts)} attempts: {last_error}"
+    ) from last_error
+
+
 def _run_capture(args: argparse.Namespace) -> int:
     repo_root = Path(__file__).resolve().parent.parent
     output_dir = Path(args.output_dir).expanduser().resolve() if args.output_dir else (repo_root / "demo-capture").resolve()
@@ -389,6 +553,10 @@ def _run_capture(args: argparse.Namespace) -> int:
         project_path = Path(project_lines[-1])
 
         diagnostics_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            (diagnostics_dir / "host-requests.log").unlink(missing_ok=True)
+        except OSError:
+            pass
         for mode in ("light", "dark", "video"):
             _remove_stale_xcresult(diagnostics_dir, mode)
 
@@ -456,9 +624,30 @@ def _run_capture(args: argparse.Namespace) -> int:
             mode: str,
         ) -> None:
             nonlocal recording_process, recording_log_handle, video_started
+            started_at = time.monotonic()
+
+            def _log_host_request(message: str) -> None:
+                line = f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}"
+                try:
+                    print(line, file=sys.stderr, flush=True)
+                except Exception:
+                    pass
+                try:
+                    host_log_path = diagnostics_dir / "host-requests.log"
+                    host_log_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(host_log_path, "a", encoding="utf-8") as handle:
+                        handle.write(line + "\n")
+                        handle.flush()
+                except OSError:
+                    pass
+
             try:
                 request = json.loads(request_path.read_text(encoding="utf-8"))
             except Exception as exc:
+                _log_host_request(
+                    f"host request parse failed: mode={mode} id=None action=None "
+                    f"elapsed={time.monotonic() - started_at:.2f}s error={exc}"
+                )
                 try:
                     request_path.unlink(missing_ok=True)
                 except OSError:
@@ -470,6 +659,12 @@ def _run_capture(args: argparse.Namespace) -> int:
                 request_path.unlink(missing_ok=True)
             except OSError:
                 pass
+            _log_host_request(
+                f"host request received: mode={mode} id={request_id} "
+                f"action={request.get('action') if isinstance(request, dict) else None} "
+                f"filename={request.get('filename') if isinstance(request, dict) else None} "
+                f"elapsed={time.monotonic() - started_at:.2f}s"
+            )
             try:
                 action = request.get("action") if isinstance(request, dict) else None
                 if action == "screenshot":
@@ -480,18 +675,11 @@ def _run_capture(args: argparse.Namespace) -> int:
                         raise CaptureError(f"unexpected screenshot filename: {filename}")
                     destination_path = output_dir / str(filename)
                     destination_path.parent.mkdir(parents=True, exist_ok=True)
-                    _run_checked(
-                        [
-                            "xcrun",
-                            "simctl",
-                            "io",
-                            simulator_udid or "",
-                            "screenshot",
-                            "--type=png",
-                            str(destination_path),
-                        ]
+                    _capture_screenshot(
+                        simulator_udid or "",
+                        destination_path,
+                        diagnostics_dir / "host-requests.log",
                     )
-                    ios_demo_media.png_dimensions(destination_path)
                 elif action == "deeplink":
                     url = request.get("url")
                     if not isinstance(url, str) or not url.startswith("aid://"):
@@ -568,7 +756,19 @@ def _run_capture(args: argparse.Namespace) -> int:
                 else:
                     raise CaptureError(f"unknown action: {action}")
                 _write_response(response_path, request_id, True, None)
+                _log_host_request(
+                    f"host request completed: mode={mode} id={request_id} "
+                    f"action={request.get('action') if isinstance(request, dict) else None} "
+                    f"filename={request.get('filename') if isinstance(request, dict) else None} "
+                    f"ok=True elapsed={time.monotonic() - started_at:.2f}s"
+                )
             except Exception as exc:
+                _log_host_request(
+                    f"host request completed: mode={mode} id={request_id} "
+                    f"action={request.get('action') if isinstance(request, dict) else None} "
+                    f"filename={request.get('filename') if isinstance(request, dict) else None} "
+                    f"ok=False elapsed={time.monotonic() - started_at:.2f}s error={exc}"
+                )
                 _write_response(response_path, request_id, False, str(exc))
 
         def _write_response(response_path: Path, request_id: Any, ok: bool, error: Optional[str]) -> None:

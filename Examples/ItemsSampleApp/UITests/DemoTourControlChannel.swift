@@ -189,7 +189,7 @@ public final class DemoTourControlChannel {
         }
     }
 
-    private func waitForHostResponse(id: Int, timeout: TimeInterval = 20) throws -> [String: Any] {
+    private func waitForHostResponse(id: Int, timeout: TimeInterval = 90) throws -> [String: Any] {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if FileManager.default.fileExists(atPath: hostResponseURL.path),
