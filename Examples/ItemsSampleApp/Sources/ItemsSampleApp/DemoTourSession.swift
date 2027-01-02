@@ -339,6 +339,34 @@ public final class DemoTourSession {
         }
     }
 
+    internal func logDeepLinkReceived(_ url: String) {
+        logDeepLink("app received url=\(url)")
+    }
+
+    internal func logDeepLinkHandled(_ url: String) {
+        logDeepLink("app handled url=\(url)")
+    }
+
+    internal func logDeepLinkFailed(_ url: String, error: Error) {
+        logDeepLink("app failed url=\(url) error=\(error.localizedDescription)")
+    }
+
+    internal func logDeepLink(_ message: String) {
+        guard let directory = controlDirectory else { return }
+        let line = "\(ISO8601DateFormatter().string(from: Date())) next_step=\(nextStepIndex) \(message)\n"
+        let url = directory.appendingPathComponent("deeplink-app.log")
+        do {
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try? FileManager.default.createFile(atPath: url.path, contents: nil)
+            }
+            guard let handle = try? FileHandle(forWritingTo: url) else { return }
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(line.utf8))
+        } catch {
+        }
+    }
+
     private func writeStatus() {
         guard let directory = controlDirectory else { return }
         let status: [String: Any] = [

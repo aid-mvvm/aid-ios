@@ -281,8 +281,9 @@ final class DemoTourUITests: XCTestCase {
                 guard let url = event["url"] as? String else {
                     throw TourError.unsupportedStep("open_deep_link at step \(stepIndex) has no url")
                 }
+                logDeepLinkUITest("request step=\(stepIndex) url=\(url)", directory: channel.directory)
                 try channel.requestDeepLink(url: url)
-                try dismissSpringBoardPromptIfPresent()
+                try confirmDeepLink(stepIndex: stepIndex, url: url, app: app, channel: channel)
             case "close_tab":
                 try channel.sendScriptedCommand(step: stepIndex)
             default:
@@ -295,16 +296,64 @@ final class DemoTourUITests: XCTestCase {
         }
     }
 
-    private func dismissSpringBoardPromptIfPresent() throws {
+    private func confirmDeepLink(stepIndex: Int, url: String, app: XCUIApplication, channel: DemoTourControlChannel) throws {
         let springBoard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let deadline = Date().addingTimeInterval(2.0)
+        let deadline = Date().addingTimeInterval(45)
+        var lastStatus: DemoTourControlChannel.Status?
+        var tapCount = 0
         while Date() < deadline {
-            let openButton = springBoard.descendants(matching: .button).matching(NSPredicate(format: "label == %@", "Open")).firstMatch
-            if openButton.exists && openButton.isHittable {
-                openButton.tap()
-                return
+            if let status = try? channel.readStatus() {
+                lastStatus = status
+                if let error = status.error {
+                    throw TourError.unexpectedState("app error after deep link at step \(stepIndex): \(error)")
+                }
+                if status.nextStep == stepIndex + 1 {
+                    logDeepLinkUITest("app handled step=\(stepIndex) url=\(url) next_step=\(status.nextStep)", directory: channel.directory)
+                    return
+                }
             }
-            Thread.sleep(forTimeInterval: 0.1)
+            var openButton = springBoard.alerts.buttons["Open"].firstMatch
+            var source = "springboard alert"
+            if !openButton.exists {
+                openButton = springBoard.buttons["Open"].firstMatch
+                source = "springboard"
+            }
+            if !openButton.exists {
+                openButton = app.alerts.buttons["Open"].firstMatch
+                source = "app alert"
+            }
+            if openButton.exists && tapCount < 3 {
+                tapCount += 1
+                logDeepLinkUITest("Open prompt detected and tapped step=\(stepIndex) source=\(source) tap=\(tapCount)", directory: channel.directory)
+                if openButton.isHittable {
+                    openButton.tap()
+                } else {
+                    openButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        let lastDescription = lastStatus.map { "next_step=\($0.nextStep) completed_scenes=\($0.completedScenes) error=\($0.error ?? "nil") finished=\($0.finished)" } ?? "no status"
+        logDeepLinkUITest("timeout step=\(stepIndex) url=\(url) last_status=\(lastDescription)", directory: channel.directory)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "deeplink-timeout-step-\(stepIndex)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        throw TourError.unexpectedState("Timed out waiting for deep link at step \(stepIndex) (\(url)) to advance to next_step \(stepIndex + 1); last status: \(lastDescription)")
+    }
+
+    private func logDeepLinkUITest(_ message: String, directory: URL) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
+        let url = directory.appendingPathComponent("deeplink-uitest.log")
+        do {
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try? FileManager.default.createFile(atPath: url.path, contents: nil)
+            }
+            guard let handle = try? FileHandle(forWritingTo: url) else { return }
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(line.utf8))
+        } catch {
         }
     }
 

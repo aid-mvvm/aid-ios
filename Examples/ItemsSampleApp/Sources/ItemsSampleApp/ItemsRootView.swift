@@ -78,7 +78,17 @@ public struct ItemsRootView: View {
             destination: { routeView(for: $0) }
         )
         .onOpenURL { url in
-            _ = try? controller.openDeepLink(url)
+            if let demoTour = controller.demoTour {
+                demoTour.logDeepLinkReceived(url.absoluteString)
+                do {
+                    try controller.openDeepLink(url)
+                    demoTour.logDeepLinkHandled(url.absoluteString)
+                } catch {
+                    demoTour.logDeepLinkFailed(url.absoluteString, error: error)
+                }
+            } else {
+                _ = try? controller.openDeepLink(url)
+            }
         }
         .task {
             if controller.demoTour == nil, controller.store.state.list == .idle {
