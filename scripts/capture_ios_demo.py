@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import platform
+import plistlib
 import shutil
 import signal
 import subprocess
@@ -446,7 +447,7 @@ def _run_capture(args: argparse.Namespace) -> int:
     simulator_udid: Optional[str] = None
     recording_process: Optional[subprocess.Popen[Any]] = None
     recording_log_handle: Any = None
-    openurl_processes: list[subprocess.Popen[Any]] = []
+    openurl_processes: list[dict[str, Any]] = []
 
     def _cleanup() -> None:
         nonlocal recording_process, recording_log_handle
@@ -459,8 +460,9 @@ def _run_capture(args: argparse.Namespace) -> int:
             except Exception:
                 pass
             recording_log_handle = None
-        for child in openurl_processes:
-            if child.poll() is None:
+        for entry in openurl_processes:
+            child = entry.get("process")
+            if child is not None and child.poll() is None:
                 try:
                     child.terminate()
                 except OSError:
@@ -557,6 +559,20 @@ def _run_capture(args: argparse.Namespace) -> int:
             (diagnostics_dir / "host-requests.log").unlink(missing_ok=True)
         except OSError:
             pass
+        for stale_mode in ("light", "dark", "video"):
+            for stale_name in (
+                f"{stale_mode}-deeplink-app.log",
+                f"{stale_mode}-deeplink-uitest.log",
+            ):
+                try:
+                    (diagnostics_dir / stale_name).unlink(missing_ok=True)
+                except OSError:
+                    pass
+        try:
+            for stale_path in diagnostics_dir.glob("deeplink-*-openurl.log"):
+                stale_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         for mode in ("light", "dark", "video"):
             _remove_stale_xcresult(diagnostics_dir, mode)
 
@@ -603,6 +619,50 @@ def _run_capture(args: argparse.Namespace) -> int:
             cwd=repo_root,
             log_path=diagnostics_dir / "build.log",
         )
+
+        def _log_host_request(message: str) -> None:
+            line = f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}"
+            try:
+                print(line, file=sys.stderr, flush=True)
+            except Exception:
+                pass
+            try:
+                host_log_path = diagnostics_dir / "host-requests.log"
+                host_log_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(host_log_path, "a", encoding="utf-8") as handle:
+                    handle.write(line + "\n")
+                    handle.flush()
+            except OSError:
+                pass
+
+        info_plist_path = (
+            derived_data
+            / "Build"
+            / "Products"
+            / "Debug-iphonesimulator"
+            / "ItemsSampleApp.app"
+            / "Info.plist"
+        )
+        try:
+            with open(info_plist_path, "rb") as plist_handle:
+                info_plist = plistlib.load(plist_handle)
+        except Exception as exc:
+            raise CaptureError(f"failed to read built app Info.plist: {info_plist_path}: {exc}") from exc
+        bundle_id = info_plist.get("CFBundleIdentifier") if isinstance(info_plist, dict) else None
+        schemes: list[str] = []
+        if isinstance(info_plist, dict):
+            for url_type in info_plist.get("CFBundleURLTypes", []) or []:
+                if isinstance(url_type, dict):
+                    for scheme in url_type.get("CFBundleURLSchemes", []) or []:
+                        if isinstance(scheme, str):
+                            schemes.append(scheme)
+        _log_host_request(
+            f"built app Info.plist: bundle_id={bundle_id} schemes={schemes} path={info_plist_path}"
+        )
+        if "aid" not in schemes:
+            raise CaptureError(
+                f"built app Info.plist does not register 'aid' URL scheme: bundle_id={bundle_id} schemes={schemes}"
+            )
 
         tour_path = repo_root / "fixtures" / "demo" / "demo_tour.json"
         tour = json.loads(tour_path.read_text(encoding="utf-8"))
@@ -684,12 +744,36 @@ def _run_capture(args: argparse.Namespace) -> int:
                     url = request.get("url")
                     if not isinstance(url, str) or not url.startswith("aid://"):
                         raise CaptureError(f"invalid deeplink url: {url}")
-                    child = subprocess.Popen(
-                        ["xcrun", "simctl", "openurl", simulator_udid or "", url],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
+                    _log_host_request(
+                        f"deeplink request: mode={mode} id={request_id} url={url}"
                     )
-                    openurl_processes.append(child)
+                    openurl_log_path = diagnostics_dir / f"deeplink-{mode}-{request_id}-openurl.log"
+                    try:
+                        openurl_handle = open(openurl_log_path, "ab")
+                    except OSError as exc:
+                        raise CaptureError(f"failed to open openurl log: {openurl_log_path}: {exc}") from exc
+                    try:
+                        child = subprocess.Popen(
+                            ["xcrun", "simctl", "openurl", simulator_udid or "", url],
+                            stdout=openurl_handle,
+                            stderr=subprocess.STDOUT,
+                        )
+                    except OSError:
+                        raise
+                    finally:
+                        try:
+                            openurl_handle.close()
+                        except OSError:
+                            pass
+                    openurl_processes.append(
+                        {
+                            "process": child,
+                            "mode": mode,
+                            "id": request_id,
+                            "url": url,
+                            "output_path": openurl_log_path,
+                        }
+                    )
                 elif action == "video-start":
                     if mode != "video":
                         raise CaptureError("video-start only allowed in video mode")
@@ -850,6 +934,83 @@ def _run_capture(args: argparse.Namespace) -> int:
                 if recording_process is not None and recording_process.poll() is None:
                     _stop_process(recording_process, timeout=5.0)
                     recording_process = None
+                try:
+                    mode_entries = [
+                        entry for entry in openurl_processes if entry.get("mode") == mode
+                    ]
+                    for entry in mode_entries:
+                        child = entry.get("process")
+                        if child is not None and child.poll() is None:
+                            try:
+                                child.terminate()
+                            except OSError:
+                                pass
+                            try:
+                                child.wait(timeout=2.0)
+                            except subprocess.TimeoutExpired:
+                                try:
+                                    child.kill()
+                                except OSError:
+                                    pass
+                                try:
+                                    child.wait(timeout=2.0)
+                                except Exception:
+                                    pass
+                            except Exception:
+                                pass
+                        returncode = child.poll() if child is not None else None
+                        output_path = entry.get("output_path")
+                        output_text = ""
+                        if isinstance(output_path, Path):
+                            try:
+                                output_text = output_path.read_text(
+                                    encoding="utf-8", errors="ignore"
+                                )
+                            except OSError:
+                                output_text = ""
+                        _log_host_request(
+                            f"deeplink openurl finished: mode={mode} id={entry.get('id')} "
+                            f"url={entry.get('url')} returncode={returncode} "
+                            f"output_path={output_path}"
+                        )
+                        if output_text.strip():
+                            print(
+                                f"deeplink openurl output mode={mode} id={entry.get('id')} "
+                                f"url={entry.get('url')} returncode={returncode}:",
+                                file=sys.stderr,
+                            )
+                            print(output_text, file=sys.stderr)
+                    for source_name, dest_name in (
+                        ("deeplink-app.log", f"{mode}-deeplink-app.log"),
+                        ("deeplink-uitest.log", f"{mode}-deeplink-uitest.log"),
+                    ):
+                        source_path = control_dir / source_name
+                        dest_path = diagnostics_dir / dest_name
+                        if source_path.is_file():
+                            try:
+                                shutil.copy2(source_path, dest_path)
+                            except OSError:
+                                pass
+                            try:
+                                print(
+                                    f"--- {dest_name} ---",
+                                    file=sys.stderr,
+                                )
+                                print(
+                                    source_path.read_text(encoding="utf-8", errors="ignore"),
+                                    file=sys.stderr,
+                                )
+                            except OSError:
+                                pass
+                        elif source_name == "deeplink-app.log" and mode_entries:
+                            print(
+                                f"deeplink diagnostics: mode={mode} app recorded no received "
+                                f"deep link (missing {source_path}); openurl was sent for "
+                                f"{len(mode_entries)} deeplink request(s)",
+                                file=sys.stderr,
+                            )
+                except Exception:
+                    pass
 
             if process is not None and process.returncode != 0:
                 try:
