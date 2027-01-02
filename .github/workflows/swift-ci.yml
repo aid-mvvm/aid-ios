@@ -36,6 +36,8 @@ jobs:
         run: swift build
 
       - name: Test wrapper
+        env:
+          AID_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
         run: swift test
 
       - name: Build for iOS Simulator

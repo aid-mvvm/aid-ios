@@ -9,6 +9,8 @@ public final class ClientCoreNavigationAdapter<StoreBinding: ClientCoreBinding, 
     private let dismissModalEvent: StoreBinding.Event
     private let parentRoot: ((Navigation) -> Navigation.Route?)?
     private let parentRootEvent: StoreBinding.Event?
+    public var transitionRegistry: ClientCoreTransitionRegistry?
+    public let transitionSequenceTracker = ClientCoreTransitionSequenceTracker()
 
     public init(store: ClientCoreStore<StoreBinding>, navigation: @escaping (StoreBinding.Snapshot.State) -> Navigation, popEvent: StoreBinding.Event, dismissModalEvent: StoreBinding.Event, parentRoot: ((Navigation) -> Navigation.Route?)? = nil, parentRootEvent: StoreBinding.Event? = nil) {
         self.store = store
@@ -17,6 +19,22 @@ public final class ClientCoreNavigationAdapter<StoreBinding: ClientCoreBinding, 
         self.dismissModalEvent = dismissModalEvent
         self.parentRoot = parentRoot
         self.parentRootEvent = parentRootEvent
+    }
+
+    public init(
+        store: ClientCoreStore<StoreBinding>,
+        navigation: @escaping (StoreBinding.Snapshot.State) -> Navigation,
+        popEvent: StoreBinding.Event,
+        dismissModalEvent: StoreBinding.Event,
+        transitionRegistry: ClientCoreTransitionRegistry?
+    ) {
+        self.store = store
+        self.navigation = navigation
+        self.popEvent = popEvent
+        self.dismissModalEvent = dismissModalEvent
+        self.parentRoot = nil
+        self.parentRootEvent = nil
+        self.transitionRegistry = transitionRegistry
     }
 
     public var navigationState: Navigation {
@@ -28,6 +46,35 @@ public final class ClientCoreNavigationAdapter<StoreBinding: ClientCoreBinding, 
             return [parentRoute] + navigationState.activeStack
         }
         return navigationState.activeStack
+    }
+
+    public var resolvedTransition: ClientCoreResolvedNavigationTransition? {
+        navigationState.resolvedTransition
+    }
+
+    public func resolvedNativeTransition(
+        environment: ClientCoreTransitionEnvironment
+    ) -> ClientCoreResolvedNativeTransition? {
+        guard let resolved = resolvedTransition else {
+            return nil
+        }
+        var environment = environment
+        if let registry = transitionRegistry {
+            environment.registeredCustomTransitions
+                .formUnion(registry.registeredNames)
+        }
+        return ClientCoreNavigationTransitionMapping.map(
+            resolved, environment: environment
+        )
+    }
+
+    public func shouldAnimateResolvedTransition() -> Bool {
+        guard let resolved = resolvedTransition else {
+            return false
+        }
+        return transitionSequenceTracker.shouldAnimate(
+            sequenceId: resolved.sequenceId
+        )
     }
 
     public var rootRoute: Navigation.Route? {
@@ -44,7 +91,9 @@ public final class ClientCoreNavigationAdapter<StoreBinding: ClientCoreBinding, 
 
     @discardableResult
     public func applyPathChange(_ updatedPath: [Navigation.Route]) -> Int {
-        guard let popCount = NavigationPathDiff.popCount(renderedPath: path, updatedPath: updatedPath), popCount > 0 else {
+        guard let popCount = NavigationPathDiff.popCount(
+            renderedPath: path, updatedPath: updatedPath
+        ), popCount > 0 else {
             return 0
         }
         for _ in 0..<popCount {

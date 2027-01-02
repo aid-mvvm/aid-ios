@@ -16,6 +16,13 @@ public protocol ClientCoreNavigationState: Sendable, Equatable {
 
     var activeStack: [Route] { get }
     var modals: [Modal] { get }
+    var resolvedTransition: ClientCoreResolvedNavigationTransition? { get }
+}
+
+extension ClientCoreNavigationState {
+    public var resolvedTransition: ClientCoreResolvedNavigationTransition? {
+        nil
+    }
 }
 
 public enum NavigationPathDiff {
